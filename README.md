@@ -180,6 +180,8 @@ VS Code is left alone. Set `loop.cline_data_dir` to `"user"` to use your own Cli
 
 ## Goal mode
 
+![Goal tab](docs/screenshots/goal.png)
+
 Open the **Goal** tab, describe the finished project, list checks the model can test (one per line), set a limit
 (review cycles or hours) and turn goal mode on. It is saved as `GOAL.md` in the project. Each time the TODO list runs
 out, the model reviews the project against the checks (without changing code), the loop ticks what passes with a
@@ -195,6 +197,14 @@ slider, play through them, or make a timelapse (needs FFmpeg). It finds the star
 if it can't.
 
 ![Progress tab](docs/screenshots/progress.png)
+
+## More screenshots
+
+| TODO list | Talk |
+|---|---|
+| ![TODO list](docs/screenshots/todo.png) | ![Talk](docs/screenshots/talk.png) |
+| **Control** | **History** |
+| ![Control](docs/screenshots/control.png) | ![History](docs/screenshots/history.png) |
 
 ## Configuration
 
