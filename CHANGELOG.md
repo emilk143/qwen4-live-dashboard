@@ -4,6 +4,22 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.8.0] - unreleased
+
+Always work with a plan
+- New scripts/planner.py: before every try it gathers the code that matters for the item without any AI (names and
+  files in the item, the best-matching functions by Python's own parser, keyword windows, the closest test, qtest's
+  API, the earlier plan and what went wrong, your redirect note, the item above) into .plan-context.md, then asks the
+  model for the plan in ONE direct request: ALREADY DONE, TOO BIG (with smaller items), NEEDS YOU, or a 2-5 step PLAN
+  where every step ends with "Done when". It checks the answer's shape (and that named files exist), asks once more if
+  it is off, and writes .plan.md. Context size follows the server's context window. Turn off with loop.direct_plan.
+- A retry gets a revised plan that keeps what was right and fixes what failed.
+- If the direct request fails, the loop falls back to the Cline planning task, and as a last resort to a basic plan
+  built from the item text, so every try has a plan. TOO BIG and NEEDS YOU work for every plan source.
+- The model marks each step "STEP n DONE" or "STEP n FAILED: why" in .plan.md; the Live view ticks steps from those
+  marks and shows the plan's type (direct, revised, planning task, auto).
+- New lessons files start with a standing rule to follow the plan and mark its steps.
+
 ## [1.7.0] - 2026-12-12
 
 Dashboard

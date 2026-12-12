@@ -39,6 +39,7 @@ DEFAULTS = {
         "max_attempts": 2,
         "max_split_depth": 3,
         "max_skips": 8,
+        "direct_plan": True,
         "max_rounds": 100,
         "plan": True,
         "learn": True,
@@ -119,7 +120,8 @@ for _d in (DATA, LESSONS_DIR, STEER_DIR):
 _lessons = os.path.join(LESSONS_DIR, "lessons.md")
 if not os.path.exists(_lessons):
     with open(_lessons, "w", encoding="utf-8") as fh:
-        fh.write("# Lessons\n\nShort lessons the TODO loop writes after a failed or slow item. Qwen reads them.\n\n")
+        fh.write("# Lessons\n\nShort lessons the TODO loop writes after a failed or slow item. Qwen reads them.\n\n"
+                 "Standing rule: when .plan.md exists, follow it step by step and mark each step DONE or FAILED in it.\n\n")
 
 
 def version():

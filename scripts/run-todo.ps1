@@ -158,11 +158,11 @@ function Write-CodeMap {
   [System.IO.File]::WriteAllLines($map, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
   if ($UseGit) {
     $ex = Join-Path $Project '.git\info\exclude'
-    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md', '.plan.md') {
+    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md', '.plan.md', '.plan-context.md') {
       if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch $n -Quiet))) { Add-Content $ex $n }
     }
     # The helper files must not be tracked either (a project may have committed one by hand).
-    $tracked = @(Invoke-Git ls-files -- .codemap.md .split.md .goal-review.md .plan.md | Where-Object { $_ })
+    $tracked = @(Invoke-Git ls-files -- .codemap.md .split.md .goal-review.md .plan.md .plan-context.md | Where-Object { $_ })
     if ($tracked.Count -gt 0) { Invoke-Git rm -q --cached -- @tracked | Out-Null; Invoke-Git commit -q -m 'Loop: stop tracking its own helper files' | Out-Null }
   }
 }
@@ -272,6 +272,48 @@ function Invoke-LessonsCleanup {
   }
   [System.IO.File]::WriteAllLines($lessonsFile, [string[]]($head + $new), (New-Object System.Text.UTF8Encoding($false)))
   Write-Log "  lessons cleanup: $count lessons became $newCount ($bodyLen -> $newLen characters); backup in lessons\backups"
+}
+
+# ------------------------------------------------------------------ planning: always work with a plan
+# 1) planner.py gathers the code that matters and gets the plan in ONE direct request (no tools, no searching);
+# 2) if that fails, the Cline planning task; 3) last resort, a basic plan built from the item text.
+# The plan's type is written on its last line so the dashboard and the log can show it.
+$planner = Join-Path $PSScriptRoot 'planner.py'
+$DirectPlan = [bool](Get-Opt 'direct_plan' $true)
+function Get-PythonExe {
+  if ($script:pyExe) { return $script:pyExe }
+  $c = Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch 'WindowsApps' } | Select-Object -First 1
+  $script:pyExe = if ($c) { $c.Source } elseif (Get-Command py -ErrorAction SilentlyContinue) { 'py' } else { '' }
+  return $script:pyExe
+}
+function Invoke-DirectPlan([string]$Item, [string]$PrevPlan, [string]$Steer) {
+  if (-not $DirectPlan -or -not (Test-Path $planner)) { return $null }
+  $py = Get-PythonExe; if (-not $py) { return $null }
+  $tmp = Join-Path $env:TEMP 'qwen-plan'; New-Item -ItemType Directory -Force $tmp | Out-Null
+  $itemFile = Join-Path $tmp 'item.txt'; [System.IO.File]::WriteAllText($itemFile, $Item, (New-Object System.Text.UTF8Encoding($false)))
+  $pa = @($planner, '--project', $Project, '--item-file', $itemFile, '--url', $serverUrl, '--model', $model, '--minutes', "$tryMins")
+  if ($RunCheck) { $pa += @('--check', $checkCmd) }
+  if ($serverCtx -gt 0) { $pa += @('--budget', "$([math]::Max(20000, [math]::Min(90000, [int]($serverCtx * 4 * 0.5))))") }
+  if (Test-Path $retryNote) { $pa += @('--retry-file', $retryNote) }
+  if ($PrevPlan -and (Test-Path $PrevPlan)) { $pa += @('--prev-plan', $PrevPlan) }
+  if ($Steer) { $nf = Join-Path $tmp 'note.txt'; [System.IO.File]::WriteAllText($nf, $Steer, (New-Object System.Text.UTF8Encoding($false))); $pa += @('--note-file', $nf) }
+  if ($py -eq 'py') { $pa = @('-3') + $pa }
+  $env:QWEN_API_KEY = $apiKey
+  $ErrorActionPreference = 'Continue'
+  $last = & $py @pa 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
+  $ErrorActionPreference = 'Stop'
+  Remove-Item Env:\QWEN_API_KEY -ErrorAction SilentlyContinue
+  try { return ($last | ConvertFrom-Json) } catch { Write-Log "  planner gave no result: $(Get-ShortText $last 160)"; return $null }
+}
+function Add-PlanType([string]$type) {
+  if (Test-Path $planFile) { Add-Content -Path $planFile -Value "`n(plan type: $type)" -Encoding utf8 }
+}
+function New-AutoPlan([string]$Item) {
+  # The item's own "verify ..." clause becomes the check of step 1.
+  $verify = if ($Item -match '(?i)\b(verify|verified|check|test)\b[^;)]*?(?=\.(\s|$)|;|\)|$)') { $Matches[0] } else { 'the change works and its test passes' }
+  $last = if ($RunCheck) { "2. Run the project check: $checkCmd Done when: it passes" } else { '2. Run the tests that cover this change, one test file per command. Done when: they all pass' }
+  $lines = @('PLAN:', "1. Do the item: $Item Done when: $verify.", $last, '', '(plan type: auto)')
+  [System.IO.File]::WriteAllLines($planFile, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function Test-ServerUp { (Test-Url "$serverUrl/health") -or (Test-Url "$serverUrl/v1/models") }
@@ -753,9 +795,26 @@ try {
     $onceFile = Join-Path $steerDir 'once.md'
     if (Test-Path $onceFile) { $usedDir = Join-Path $steerDir 'used'; New-Item -ItemType Directory -Force $usedDir | Out-Null; Move-Item $onceFile (Join-Path $usedDir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-once.md')) -Force }
 
-    # ---- planning step (first try only)
-    if ($Plan -and $attempts -eq 1) {
+    # ---- planning step (every try: the first plans from scratch, a retry fixes the earlier plan)
+    $prevPlan = $null
+    if ($Plan -and $attempts -gt 1 -and (Test-Path $planFile)) {
+      $prevPlan = Join-Path $env:TEMP 'qwen-plan\prev-plan.md'; New-Item -ItemType Directory -Force (Split-Path $prevPlan) | Out-Null
+      Copy-Item $planFile $prevPlan -Force
+    }
+    $planDone = $false; Remove-Item (Join-Path $Project '.plan-context.md') -Force -ErrorAction SilentlyContinue
+    if ($Plan) {
       if (Test-Path $planFile) { Remove-Item $planFile -Force }
+      if ($DirectPlan) {
+        Write-Log '  planning (direct)...'
+        $dp = Invoke-DirectPlan $item $prevPlan $steerText
+        if ($dp -and $dp.status -ne 'fail' -and (Test-Path $planFile)) {
+          Add-PlanType "direct$(if ($prevPlan) { ', revised' })"
+          Write-Log "  plan written: $($dp.status)$(if ($dp.steps) { ", $($dp.steps) steps" }) in $($dp.secs) s (direct$(if ($prevPlan) { ', revised from the last try' }))"
+          $planDone = $true
+        } elseif ($dp) { Write-Log "  direct planning failed ($(Get-ShortText $dp.why 140)); falling back to the planning task" }
+      }
+    }
+    if ($Plan -and -not $planDone -and $attempts -eq 1) {
       $pprompt = "PLANNING ONLY. Open TODO.md in this folder; the first unchecked item is: $itemText ### " +
         'Start by reading .codemap.md in this folder: it lists every file, function and test with line numbers. ' +
         'FIRST check whether the project ALREADY HAS this feature: search the code for it (one Select-String with a few key words) and read the matching lines. ' +
@@ -769,7 +828,9 @@ try {
       if ($steerText) { $pprompt += " NOTE FROM THE USER (plan around it): $steerText" }
       Write-Log '  planning...'
       Invoke-ClineTask -Cwd $Project -Prompt $pprompt -Timeout $PlanTimeout -WatchRepeats $true -Patience 2
-      if (Test-Path $planFile) { Write-Log "  plan written ($((Get-Content $planFile).Count) lines)" } else { Write-Log '  no plan was written; continuing without one' }
+      if (Test-Path $planFile) { Add-PlanType 'planning task'; Write-Log "  plan written ($((Get-Content $planFile).Count) lines, planning task)" }
+    }
+    if ($Plan -and (Test-Path $planFile)) {
       $planHead = if (Test-Path $planFile) { (Get-Content $planFile -Encoding utf8 | Where-Object { $_.Trim() } | Select-Object -First 1) } else { '' }
       if ($planHead -match '^\s*NEEDS YOU:\s*(.+)$') {
         $needText = $Matches[1].Trim()
@@ -795,12 +856,17 @@ try {
       }
     }
 
+    if ($Plan -and -not (Test-Path $planFile)) { New-AutoPlan $item; Write-Log '  no plan from Qwen; using a basic plan built from the item text' }
+
     # ---- the work
     $prompt = "Open TODO.md in this folder. Read the notes at the top, then do ONLY this unchecked '- [ ]' item: $itemText ### " +
       'Use .codemap.md in this folder to find the right files and functions (it has line numbers), and copy an existing test when you need a new one. ' +
       $(if (Test-Path (Join-Path $Project 'qtest.py')) { 'For anything you need to try in the running game (keys, frames, screenshots, pixels) use qtest.py in this folder (read its first 40 lines for the API) instead of writing probe scripts. ' } else { '' })
     if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
-    if (Test-Path $planFile) { $prompt += 'A step plan for it is in .plan.md in this folder: follow it, step by step, and check each Done when line. ' }
+    if (Test-Path $planFile) {
+      $prompt += 'A step plan for it is in .plan.md in this folder: follow it step by step, in order. After each step, run its Done when check; when it passes, append  - STEP n DONE  to the end of that step line in .plan.md (n = the step number), or  - STEP n FAILED: <why>  if it cannot pass. '
+      if (Test-Path (Join-Path $Project '.plan-context.md')) { $prompt += 'The code that matters for this item is already gathered, with real line numbers, in .plan-context.md in this folder: read it before searching, and search only for what it does not have. ' }
+    }
     $prompt += "VERIFY, DON'T REBUILD: if this feature already exists (the plan starts with ALREADY DONE, or you find it in the code), do NOT build it again and do NOT write a new test harness for it. " +
       "Confirm it with the existing tests$(if ($RunCheck) { " or the project check" }) or by reading the code, then mark the item [x] and add '(Already done - <file:line>, verified by <how>)'. If only part of it exists, build just the missing part. "
     if ($attempts -gt 1 -and (Test-Path $retryNote)) {

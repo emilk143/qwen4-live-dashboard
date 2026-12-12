@@ -762,12 +762,15 @@ function renderState() {
     const isCheck = /check\.ps1|ALL CHECKS PASSED/i.test(s.body) && !files.length;
     const checkDone = isCheck && R && R.checks && R.checks.some(c => c.startsWith('ALL CHECKS PASSED'));
     const passedBy = +s.n < onStep, now = +s.n === onStep && running;
-    const done = checkDone || passedBy || (R && R.result === 'passed');
+    // Qwen marks finished steps in .plan.md: '- STEP n DONE' or '- STEP n FAILED: why'
+    const marked = new RegExp('STEP\\s*' + s.n + '\\s*DONE', 'i').test(s.body), failed = new RegExp('STEP\\s*' + s.n + '\\s*FAILED', 'i').test(s.body);
+    const done = marked || checkDone || passedBy || (R && R.result === 'passed');
     if (done) touched++;
-    const tick = done ? (checkDone ? 'passed ✓' : 'done ✓') : now ? 'working on it…' : hit ? 'edited ✎' : '';
-    return `<li class="${done || hit || now ? 'touched' : ''}"><span class="tick">${tick}</span>${esc(s.n)}. ${esc(s.text.slice(0, 220))}</li>`;
+    const tick = failed ? 'failed ✗' : done ? (checkDone ? 'passed ✓' : 'done ✓') : now ? 'working on it…' : hit ? 'edited ✎' : '';
+    return `<li class="${done || hit || now ? 'touched' : ''}"><span class="tick">${tick}</span>${esc(s.n)}. ${esc(s.text.replace(/\s*-\s*STEP\s*\d+\s*(DONE|FAILED.*)$/i, '').slice(0, 220))}</li>`;
   }).join('') : `<li>${R && R.phase === 'planning' ? 'Qwen is writing the plan…' : 'No plan file for this try (Qwen works without one).'}</li>`;
-  $('#planVal').textContent = steps.length ? `${touched} of ${steps.length}` : '—';
+  const ptype = ((S.plan || '').match(/\(plan type:\s*([^)]+)\)/i) || [])[1];
+  $('#planVal').textContent = steps.length ? `${touched} of ${steps.length}${ptype ? ' · ' + ptype + ' plan' : ''}` : '—';
   bar($('#planBar'), steps.length ? touched / steps.length : 0, touched && touched === steps.length ? 'done' : '');
   const notes = [...(T.notes || [])];
   if (S.retry_note && R && R.attempt > 1) notes.push('Retry note: ' + S.retry_note.split(/\r?\n/).filter(Boolean).join(' / '));

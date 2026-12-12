@@ -32,6 +32,7 @@
     "max_attempts": 2,
     "max_split_depth": 3,
     "max_skips": 8,
+    "direct_plan": true,
     "max_rounds": 100,
     "plan": true,
     "learn": true,
