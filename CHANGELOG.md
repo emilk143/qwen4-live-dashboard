@@ -20,6 +20,19 @@ Always work with a plan
   marks and shows the plan's type (direct, revised, planning task, auto).
 - New lessons files start with a standing rule to follow the plan and mark its steps.
 
+Smarter task breakdown
+- Code-aware splitting (planner.py --mode split): each piece is one file, at most two real functions, the change, and a
+  ready-to-run "Check: command -> expected output". Pieces are validated (files and functions must exist, 2-5 pieces,
+  a feature item is not split into tests alone) with up to 3 retries. Test work is test-first; after a crash the first
+  piece fixes that exact error. A TOO BIG plan gets these pieces too. The older Cline split task stays as the fallback.
+- Try history: every try is recorded in data/history/tries.jsonl (stays on your PC). Items that look like past
+  failures (risk 0.5 or more from at least 6 look-alikes) are split before their first try. tools/seed_history.py fills
+  the history from your existing todo-run.log files.
+- Keep the work after a failed try when a changed test or Python file fails with a clear error: the next try gets
+  "FIRST FIX THIS ERROR" with the exact output instead of starting over. Kept work is undone before a stop, a reload,
+  the end of a run or moving to another item.
+- PLANNER_DEBUG=1 prints the model's raw split answers.
+
 ## [1.7.0] - 2026-12-12
 
 Dashboard

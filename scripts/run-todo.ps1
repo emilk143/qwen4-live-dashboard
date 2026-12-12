@@ -215,6 +215,20 @@ function Invoke-Split([string]$Item, [string]$Why) {
   $splitFile = Join-Path $Project '.split.md'
   if (Test-Path $splitFile) { Remove-Item $splitFile -Force }
   Write-CodeMap
+  # Code-aware split: each piece = one file, at most two functions, one ready-to-run check; test work test-first.
+  if ($DirectPlan) {
+    $pa = @('--mode', 'split', '--why', ($Why -replace '"', "'"))
+    if (Test-Path $retryNote) { $pa += @('--retry-file', $retryNote) }
+    $cs = Invoke-Planner $pa $Item
+    if ($cs -and $cs.status -in 'split', 'needs' -and (Test-Path $splitFile)) {
+      $out = @(Get-Content $splitFile -Encoding utf8 | Where-Object { $_.Trim() })
+      Remove-Item $splitFile -Force -ErrorAction SilentlyContinue
+      if ($cs.status -eq 'needs' -and "$($out[0])" -match '^\s*NEEDS YOU:\s*(.+)$') {
+        [void](Add-NeedsNote $Item $Matches[1].Trim()); if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: item needs the user' | Out-Null }; return 'needs'
+      }
+      if (Set-SplitItems $Item $out) { Write-Log "  code-aware split: $($out.Count) pieces in $($cs.secs) s"; return 'split' }
+    } elseif ($cs) { Write-Log "  code-aware split gave nothing usable ($(Get-ShortText $cs.why 120)); trying the split task" }
+  }
   $sp = "BREAK DOWN ONLY, do not change any code file and do not edit TODO.md. This TODO item needs to be broken into smaller items: $(ConvertTo-PromptText $Item) ### Why: $(ConvertTo-PromptText $Why) ### " +
     "Read .codemap.md and only the code you need. Then write the file .split.md in this folder with 2 to 4 lines, each starting with - and each ONE small change that one $tryMins-minute try can finish and test: " +
     'say which file or screen, what to change, and end with how to verify it (a test or a visible result). Put them in the order they must be done; together they must do everything the item asks, nothing more. ' +
@@ -286,24 +300,64 @@ function Get-PythonExe {
   $script:pyExe = if ($c) { $c.Source } elseif (Get-Command py -ErrorAction SilentlyContinue) { 'py' } else { '' }
   return $script:pyExe
 }
-function Invoke-DirectPlan([string]$Item, [string]$PrevPlan, [string]$Steer) {
-  if (-not $DirectPlan -or -not (Test-Path $planner)) { return $null }
+# Common arguments for every planner.py call: the server, model, try length, check command and history file.
+$historyFile = Join-Path $data 'history\tries.jsonl'
+function Get-PlannerArgs {
+  $pa = @('--url', $serverUrl, '--model', $model, '--minutes', "$tryMins", '--history', $historyFile)
+  if ($RunCheck) { $pa += @('--check', $checkCmd) }
+  if ($serverCtx -gt 0) { $pa += @('--budget', "$([math]::Max(20000, [math]::Min(90000, [int]($serverCtx * 4 * 0.5))))") }
+  return $pa
+}
+function Invoke-Planner([string[]]$PlannerArgs, [string]$Item) {
+  if (-not (Test-Path $planner)) { return $null }
   $py = Get-PythonExe; if (-not $py) { return $null }
   $tmp = Join-Path $env:TEMP 'qwen-plan'; New-Item -ItemType Directory -Force $tmp | Out-Null
   $itemFile = Join-Path $tmp 'item.txt'; [System.IO.File]::WriteAllText($itemFile, $Item, (New-Object System.Text.UTF8Encoding($false)))
-  $pa = @($planner, '--project', $Project, '--item-file', $itemFile, '--url', $serverUrl, '--model', $model, '--minutes', "$tryMins")
-  if ($RunCheck) { $pa += @('--check', $checkCmd) }
-  if ($serverCtx -gt 0) { $pa += @('--budget', "$([math]::Max(20000, [math]::Min(90000, [int]($serverCtx * 4 * 0.5))))") }
-  if (Test-Path $retryNote) { $pa += @('--retry-file', $retryNote) }
-  if ($PrevPlan -and (Test-Path $PrevPlan)) { $pa += @('--prev-plan', $PrevPlan) }
-  if ($Steer) { $nf = Join-Path $tmp 'note.txt'; [System.IO.File]::WriteAllText($nf, $Steer, (New-Object System.Text.UTF8Encoding($false))); $pa += @('--note-file', $nf) }
+  $pa = @($planner, '--project', $Project, '--item-file', $itemFile) + (Get-PlannerArgs) + $PlannerArgs
   if ($py -eq 'py') { $pa = @('-3') + $pa }
   $env:QWEN_API_KEY = $apiKey
   $ErrorActionPreference = 'Continue'
   $last = & $py @pa 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
   $ErrorActionPreference = 'Stop'
   Remove-Item Env:\QWEN_API_KEY -ErrorAction SilentlyContinue
-  try { return ($last | ConvertFrom-Json) } catch { Write-Log "  planner gave no result: $(Get-ShortText $last 160)"; return $null }
+  try { return ($last | ConvertFrom-Json) } catch { return $null }
+}
+# History: every try is recorded (data\history\tries.jsonl, never committed); look-alikes of past failures are split up front.
+function Add-TryHistory([string]$Item, [string]$Result, [string]$Mins, [string]$Why, [int]$Attempt) {
+  [void](Invoke-Planner @('--mode', 'record', '--result', $Result, '--mins', "$Mins", '--why', ($Why -replace '"', "'"), '--attempt', "$Attempt") $Item)
+}
+# After a failed try in a Python project: does the work it left behind fail in a way we can show exactly? Runs the
+# changed test files (60 s each) or compiles the changed .py files, and returns @{cmd; out} for the first that fails.
+function Get-FailingRun {
+  $py = Get-PythonExe; if (-not $py -or $py -eq 'py') { return $null }
+  $changed = @(Invoke-Git status --porcelain | ForEach-Object { ($_.Substring(3)).Trim('"') } | Where-Object { $_ -match '\.py$' -and (Test-Path (Join-Path $Project $_)) })
+  if ($changed.Count -eq 0) { return $null }
+  $tests = @($changed | Where-Object { (Split-Path $_ -Leaf) -match '(_test|_check)\.py$|^test_' })
+  $runs = @()
+  foreach ($t in $tests) { $runs += ,@("python $t", @("`"$t`"")) }
+  foreach ($c in $changed) { $runs += ,@("python -m py_compile $c", @('-m', 'py_compile', "`"$c`"")) }
+  foreach ($r in $runs) {
+    $outFile = Join-Path $env:TEMP 'qwen-plan\run-out.txt'; $errFile = Join-Path $env:TEMP 'qwen-plan\run-err.txt'
+    New-Item -ItemType Directory -Force (Split-Path $outFile) | Out-Null
+    $env:SDL_VIDEODRIVER = 'dummy'; $env:SDL_AUDIODRIVER = 'dummy'
+    $pr = Start-Process $py -ArgumentList $r[1] -WorkingDirectory $Project -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    if (-not $pr.WaitForExit(60000)) { try { $pr.Kill() } catch { }; return @{ cmd = $r[0]; out = "it did not finish within 60 seconds (it hangs)" } }
+    if ($pr.ExitCode -ne 0) {
+      $out = @(Get-Content $outFile, $errFile -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^pygame-ce|^Hello from the pygame' } | Select-Object -Last 25)
+      return @{ cmd = $r[0]; out = ($out -join "`n") }
+    }
+  }
+  return $null
+}
+function Invoke-DirectPlan([string]$Item, [string]$PrevPlan, [string]$Steer) {
+  if (-not $DirectPlan) { return $null }
+  $pa = @()
+  if (Test-Path $retryNote) { $pa += @('--retry-file', $retryNote) }
+  if ($PrevPlan -and (Test-Path $PrevPlan)) { $pa += @('--prev-plan', $PrevPlan) }
+  if ($Steer) { $nf = Join-Path $env:TEMP 'qwen-plan\note.txt'; New-Item -ItemType Directory -Force (Split-Path $nf) | Out-Null; [System.IO.File]::WriteAllText($nf, $Steer, (New-Object System.Text.UTF8Encoding($false))); $pa += @('--note-file', $nf) }
+  $r = Invoke-Planner $pa $Item
+  if (-not $r) { Write-Log '  planner gave no result' }
+  return $r
 }
 function Add-PlanType([string]$type) {
   if (Test-Path $planFile) { Add-Content -Path $planFile -Value "`n(plan type: $type)" -Encoding utf8 }
@@ -704,9 +758,12 @@ Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit chec
 if ($UseGit) { Initialize-Git }
 Add-QTest
 $lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0; $script:runStart = Get-Date
-$script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false; $script:preSplit = @{}
+$script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false; $script:preSplit = @{}; $script:carryFix = $null
 try {
   while ($round -lt $MaxRounds) {
+    if ($script:carryFix -and ((Test-Path $stopFlag) -or ((Get-Item $PSCommandPath).LastWriteTimeUtc -ne $script:selfStamp)) -and $UseGit) {
+      Undo-FailedTry 'kept-work'; $script:carryFix = $null   # never leave half-done work behind when stopping or reloading
+    }
     # The loop script was updated while running (for example by update.ps1): restart into the new version here,
     # between items, so no try is cut off.
     $stamp = (Get-Item $PSCommandPath).LastWriteTimeUtc
@@ -730,12 +787,21 @@ try {
       break
     }
 
+    if ($script:carryFix -and $item -ne $script:carryFix.item -and $UseGit) { Undo-FailedTry 'kept-work'; $script:carryFix = $null }
     if ($item -eq $lastItem) { $attempts++ } else {
       $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
-      if (-not $script:preSplit.ContainsKey($item) -and (Test-MultiPart $item)) {
+      $preWhy = $null
+      if (-not $script:preSplit.ContainsKey($item)) {
+        if (Test-MultiPart $item) { $preWhy = 'It has several parts. Split it up front so each part is one try.' }
+        elseif ($DirectPlan -and (Get-SplitDepth $item) -lt $MaxSplitDepth) {
+          $rk = Invoke-Planner @('--mode', 'risk') $item
+          if ($rk -and $rk.risk -ge 0.5 -and $rk.n -ge 6) { $preWhy = "Items like this one often failed their first try ($($rk.why)). Split it into safer pieces up front." }
+        }
+      }
+      if ($preWhy) {
         $script:preSplit[$item] = $true
-        Write-Log "  this item has several parts; asking Qwen to split it before the first try..."
-        $r = Invoke-Split $item 'It has several parts. Split it up front so each part is one try.'
+        Write-Log "  splitting before the first try: $(Get-ShortText $preWhy 160)"
+        $r = Invoke-Split $item $preWhy
         if ($r -eq 'split') { Write-Log '  split it up front; carrying on with the first part'; $lastItem = $null; continue }
         if ($r -eq 'needs') { Write-Log "  parked: Qwen says this item needs you: $(Get-ShortText (Get-NeedsNote $item) 200)"; $lastItem = $null; continue }
         Write-Log '  Qwen kept it as one item'
@@ -852,7 +918,7 @@ try {
       }
       if ($UseGit) {
         $stray = @(Invoke-Git status --porcelain | Where-Object { $_ })
-        if ($stray.Count -gt 0) { Write-Log '  planning changed files it should not have; undoing that'; Undo-FailedTry 'planning' }
+        if ($stray.Count -gt 0 -and -not $script:carryFix) { Write-Log '  planning changed files it should not have; undoing that'; Undo-FailedTry 'planning' }
       }
     }
 
@@ -863,6 +929,10 @@ try {
       'Use .codemap.md in this folder to find the right files and functions (it has line numbers), and copy an existing test when you need a new one. ' +
       $(if (Test-Path (Join-Path $Project 'qtest.py')) { 'For anything you need to try in the running game (keys, frames, screenshots, pixels) use qtest.py in this folder (read its first 40 lines for the API) instead of writing probe scripts. ' } else { '' })
     if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
+    if ($script:carryFix) {
+      $prompt += "FIRST FIX THIS ERROR: the work from your previous try is still in the files, and the loop ran $($script:carryFix.cmd) which fails with: $(ConvertTo-PromptText (Get-ShortText $script:carryFix.out 1500)) ### Read the exact lines the error points to, fix that error, run $($script:carryFix.cmd) once to confirm it is gone, then carry on with the plan. Do not start over. ### "
+      $script:carryFix = $null
+    }
     if (Test-Path $planFile) {
       $prompt += 'A step plan for it is in .plan.md in this folder: follow it step by step, in order. After each step, run its Done when check; when it passes, append  - STEP n DONE  to the end of that step line in .plan.md (n = the step number), or  - STEP n FAILED: <why>  if it cannot pass. '
       if (Test-Path (Join-Path $Project '.plan-context.md')) { $prompt += 'The code that matters for this item is already gathered, with real line numbers, in .plan-context.md in this folder: read it before searching, and search only for what it does not have. ' }
@@ -944,6 +1014,7 @@ try {
 
     if ($passed) {
       Write-Log "  done in $mins min"
+      Add-TryHistory $item 'passed' $mins '' $attempts
       if ($UseGit) { Save-Success $item }
       if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
       if ($Learn -and $mins -ge $SlowMinutes) { Invoke-Reflection -Item $item -Lines $workLines -Failed $false -Minutes $mins -Why '' }
@@ -954,13 +1025,21 @@ try {
       $lastItem = $null; continue
     } else {
       Write-Log "  FAILED after $mins min: $why"
+      Add-TryHistory $item 'failed' $mins $why $attempts
+      $fr = if ($UseGit -and $attempts -lt $MaxAttempts) { Get-FailingRun } else { $null }
       if ($Learn) { Invoke-Reflection -Item $item -Lines $workLines -Failed $true -Minutes $mins -Why $why }
-      if ($UseGit) { Undo-FailedTry ("try$attempts") }
+      if ($fr) {
+        $first = @($fr.out -split "`n" | Where-Object { $_.Trim() })[-1]
+        Write-Log "  kept the work: $($fr.cmd) fails with: $(Get-ShortText $first 160). The next try fixes exactly this error."
+        if (Test-Path $retryNote) { Add-Content $retryNote "The loop ran $($fr.cmd) after the try and it failed with: $(Get-ShortText $first 300)" -Encoding utf8 }
+        $script:carryFix = @{ item = $item; cmd = $fr.cmd; out = $fr.out }
+      } elseif ($UseGit) { Undo-FailedTry ("try$attempts") }
     }
   }
   if ($round -ge $MaxRounds) { Write-Log "Stopped after the -MaxRounds limit of $MaxRounds." }
 }
 finally {
+  if ($script:carryFix -and $UseGit) { Undo-FailedTry 'kept-work'; $script:carryFix = $null }   # no half-done work left behind
   Write-Log "=== Run ended after $round round(s) ==="
 }
 if ($script:reload) { & $PSCommandPath @PSBoundParameters; exit $LASTEXITCODE }

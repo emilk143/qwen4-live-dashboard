@@ -197,6 +197,125 @@ features or more than 3 files. For new tests copy the closest existing test{qtes
 under 30 seconds (one test file per command). Keep each step to one or two sentences."""
 
 
+SPLIT_PROMPT = """You break ONE TODO item into small pieces for a coding agent. Each piece must be finishable and checkable in ONE
+short try: ONE file, at most TWO functions in it, roughly under 40 changed lines, and ONE check command that runs in under 30
+seconds. Use the real files and functions from the context. Answer with 2 to 5 lines and nothing else, each exactly:
+
+- <file> :: <function or 'new function NAME' or 'new file'> :: <what to change, one or two concrete sentences> :: Check: <command> -> <the output that proves it>
+
+Rules:
+- Put the pieces in the order they must be done; together they must do everything the item asks, nothing more.
+- A FEATURE item is mostly pieces that change the program's code (one feature part per piece); a test piece only goes before the
+  code piece it proves. Never answer a feature item with test pieces alone.
+- Test work is TEST FIRST: one piece writes the new test scenario (copying the closest existing test{qtest}) and its
+  check is that the test RUNS and fails or prints the missing behaviour; the next piece changes the program's code and its check is
+  that the same test passes. Never put the test and the fix in one piece.
+- When an earlier try crashed, the FIRST piece fixes that exact error and its check is the command that crashed.
+- A check is a real command, e.g. python search_test.py -> prints SEARCH OK, or python -c "..." -> prints OK.
+- If the item does not fit the project at all, answer instead with ONE line: NEEDS YOU: <why> | Try: <option> | Try: <option>"""
+
+PIECE = re.compile(r"^\s*[-*]\s*(.+?)\s*::\s*(.+?)\s*::\s*(.+?)\s*(?:::\s*|[;,.]\s*|\s)\(?check:\s*(.+?)\s*$", re.I)
+
+
+def check_split(ans, project, item=None):
+    """Returns (status, problem, pieces as TODO item texts)."""
+    lines = [l for l in ans.strip().strip("`").splitlines() if l.strip()]
+    if lines and lines[0].strip().upper().startswith("NEEDS YOU:"):
+        return "needs", "", [lines[0].strip()]
+    pieces, bad, is_testfile = [], [], []
+    for l in lines:
+        m = PIECE.match(l)
+        if not m:
+            if l.lstrip().startswith(("-", "*")):
+                bad.append("a line does not have the 4 parts (file :: function :: change :: Check:)")
+            continue
+        f, fn, what, chk = [x.strip().strip("`") for x in m.groups()]
+        if "," in f or " and " in f or ";" in f:
+            bad.append("one file per piece (%s)" % f)
+            continue
+        path = os.path.join(project, f)
+        is_new = re.search(r"\bnew\b", fn + " " + what, re.I)
+        if not os.path.exists(path) and not is_new:
+            bad.append("%s does not exist (say 'new file' if it should be created)" % f)
+            continue
+        if os.path.exists(path) and f.endswith(".py") and not is_new:
+            names = {u[0] for u in py_units(path, read(path))}
+            wanted = [x.strip("() ") for x in re.split(r",|/| and ", fn) if x.strip()]
+            missing = [w for w in wanted if w.split(".")[-1] not in names and w.lower() not in ("module", "top level", "module level")]
+            if len(wanted) > 2:
+                bad.append("at most two functions per piece (%s)" % fn)
+                continue
+            if missing:
+                bad.append("%s has no function %s" % (f, ", ".join(missing)))
+                continue
+        if "->" not in chk:
+            bad.append("each Check needs '-> expected output'")
+            continue
+        cmd, expect = chk.split("->", 1)
+        pieces.append("In `%s` (%s): %s Check: `%s` -> %s" % (f, fn, what.rstrip(". ") + ".", cmd.strip().strip("`"), expect.strip().strip("`")))
+        is_testfile.append(bool(re.search(r"(_test|_check|^test_)\w*\.py$", os.path.basename(f))))
+    if bad:
+        return None, "; ".join(sorted(set(bad))[:4]), pieces
+    if not 2 <= len(pieces) <= 5:
+        return None, "give 2 to 5 pieces (found %d)" % len(pieces), pieces
+    if item is not None and is_testfile and all(is_testfile) and "test" not in features(item)["kinds"]:
+        return None, "the pieces only write tests, but the item asks for a feature: most pieces must change the program's code", pieces
+    return "split", "", pieces
+
+
+# ---- history: every try is recorded, and items that look like past failures are split before their first try
+# data/history/tries.jsonl next to the dashboard by default (it stays on this PC and is never committed); --history overrides.
+HIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "history", "tries.jsonl")
+KINDS = [("test", r"\btest|assert|check\.py|_check|headless|verify"), ("debug", r"\bfix|bug|crash|error|broken|wrong"),
+         ("ui", r"screen|menu|hud|title|button|panel|layout|font|draw"), ("sound", r"sound|music|sfx|audio|tone"),
+         ("gameplay", r"enemy|battle|fight|boss|item|level|floor|room|race|lap|car|track|ai\b|player"),
+         ("web", r"web|browser|pygbag|html"), ("art", r"sprite|art|tile|animation|portrait")]
+
+
+def features(item):
+    low = item.lower()
+    kinds = [k for k, rx in KINDS if re.search(rx, low)] or ["other"]
+    names, words = item_terms(item)
+    files = sorted({n for n in names if re.search(r"\.(py|js|html)$", n)})
+    return {"kinds": kinds, "len": len(item), "files": files, "words": words[:12],
+            "parts": len(re.findall(r"\(\w\)|\b\d[.)]\s|->|→|;", item)), "split": bool(re.search(r"\(split(?: \d+)?\)", item))}
+
+
+def history_add(project, item, result, mins, why, attempt):
+    os.makedirs(os.path.dirname(HIST), exist_ok=True)
+    row = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "project": os.path.basename(project.rstrip("\\/")), "item": item[:400],
+           "result": result, "mins": mins, "why": (why or "")[:200], "attempt": attempt, **features(item)}
+    with open(HIST, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row) + "\n")
+    return row
+
+
+def history_risk(item):
+    """Chance this item fails on its first try, from look-alike past items (same kind, shared words). Returns (risk, n, why)."""
+    try:
+        rows = [json.loads(l) for l in open(HIST, encoding="utf-8") if l.strip()]
+    except OSError:
+        return 0.0, 0, "no history yet"
+    f = features(item)
+    mine = set(f["words"]) | set(f["files"])
+    first = [r for r in rows if r.get("attempt") == 1]
+    scored = []
+    for r in first:
+        theirs = set(r.get("words", [])) | set(r.get("files", []))
+        shared_kind = len(set(r.get("kinds", [])) & set(f["kinds"]) - {"other"})
+        overlap = len(mine & theirs) / max(1, min(len(mine), len(theirs)))
+        sim = 0.5 * min(shared_kind, 2) / 2 + 0.5 * overlap
+        if sim >= 0.45:
+            scored.append((sim, r))
+    if len(scored) < 4:
+        return 0.0, len(scored), "too few look-alike items (%d)" % len(scored)
+    scored.sort(key=lambda x: -x[0])
+    top = scored[:12]
+    fails = sum(1 for _, r in top if r["result"] != "passed")
+    risk = fails / len(top)
+    return risk, len(top), "%d of %d look-alike items failed their first try (kinds: %s)" % (fails, len(top), "/".join(f["kinds"]))
+
+
 def ask(url, msgs, model="", max_tokens=900):
     b = {"messages": msgs, "max_tokens": max_tokens, "temperature": 0.2, "top_p": 0.8, "stream": False,
          "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False}}
@@ -255,7 +374,25 @@ def main():
     ap.add_argument("--minutes", type=int, default=30, help="how long one try may take")
     ap.add_argument("--budget", type=int, default=90000, help="characters of context (about 4 per token)")
     ap.add_argument("--dry", action="store_true", help="only gather the context")
+    ap.add_argument("--mode", default="plan", choices=["plan", "split", "record", "risk"])
+    ap.add_argument("--history", default="", help="where tries are recorded (default data/history/tries.jsonl)")
+    ap.add_argument("--why", default="", help="split: why it is being split; record: the failure reason")
+    ap.add_argument("--result", default="")
+    ap.add_argument("--mins", type=float, default=0)
+    ap.add_argument("--attempt", type=int, default=1)
     a = ap.parse_args()
+    if a.history:
+        global HIST
+        HIST = a.history
+    if a.mode in ("record", "risk"):
+        item = read(a.item_file).strip()
+        if a.mode == "record":
+            history_add(a.project, item, a.result, a.mins, a.why, a.attempt)
+            print(json.dumps({"status": "recorded"}))
+        else:
+            risk, n, why = history_risk(item)
+            print(json.dumps({"status": "risk", "risk": round(risk, 2), "n": n, "why": why}))
+        return
     t0 = time.time()
     item = read(a.item_file).strip()
     extra = []
@@ -280,6 +417,8 @@ def main():
     if a.dry:
         print(json.dumps({"status": "dry", "chars": len(ctx), "names": names, "words": words}))
         return
+    if a.mode == "split":
+        return do_split(a, item, ctx, t0)
     last_step = ("run %s Done when: it passes" % a.check) if a.check else \
         "run the project's tests (one test file per command) Done when: they all pass"
     qt = " or use qtest.py" if os.path.exists(os.path.join(a.project, "qtest.py")) else ""
@@ -298,11 +437,49 @@ def main():
         msgs += [{"role": "assistant", "content": ans},
                  {"role": "user", "content": "That does not follow the format: %s. Answer again in exactly one of the four forms." % why}]
     secs = round(time.time() - t0, 1)
+    if status == "toobig":
+        # A TOO BIG answer gets proper code-aware pieces from the split prompt instead of its own rough lines.
+        st, pieces, w2 = split_pieces(a, item, ctx, "The planner judged it too big: " + text.splitlines()[0][:300])
+        if st == "split":
+            text = text.splitlines()[0] + "\n" + "\n".join("- " + p for p in pieces)
     steps = len(re.findall(r"(?m)^\s*\d+[.)]\s", text)) if status == "plan" else 0
     if status:
         with open(os.path.join(a.project, ".plan.md"), "w", encoding="utf-8") as fh:
             fh.write(text.strip() + "\n")
     print(json.dumps({"status": status or "fail", "steps": steps, "secs": secs, "why": why, "context_chars": len(ctx)}))
+
+
+def split_pieces(a, item, ctx, why):
+    qt = " or using qtest.py" if os.path.exists(os.path.join(a.project, "qtest.py")) else ""
+    msgs = [{"role": "system", "content": SPLIT_PROMPT.replace("{qtest}", qt)},
+            {"role": "user", "content": "TODO ITEM TO BREAK DOWN: " + item + "\nWHY: " + (why or "-") + "\n\n" + ctx}]
+    status, prob, pieces = None, "", []
+    for attempt in range(3):
+        try:
+            ans = ask(a.url, msgs, a.model, 1100)
+        except Exception as e:  # noqa: BLE001
+            return None, [], "the model did not answer: %s" % e
+        status, prob, pieces = check_split(ans, a.project, item)
+        if os.environ.get("PLANNER_DEBUG"):
+            sys.stderr.write("---- answer %d (%s)\n%s\n" % (attempt + 1, prob or status, ans))
+        if status:
+            break
+        msgs += [{"role": "assistant", "content": ans},
+                 {"role": "user", "content": "Fix this and answer again in the same line format: " + prob}]
+    return status, pieces, prob
+
+
+def do_split(a, item, ctx, t0):
+    status, pieces, prob = split_pieces(a, item, ctx, a.why)
+    out = os.path.join(a.project, ".split.md")
+    if status == "split":
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write("".join("- " + p + "\n" for p in pieces))
+    elif status == "needs":
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(pieces[0] + "\n")
+    print(json.dumps({"status": status or "fail", "pieces": len(pieces) if status == "split" else 0,
+                      "secs": round(time.time() - t0, 1), "why": prob}))
 
 
 if __name__ == "__main__":
