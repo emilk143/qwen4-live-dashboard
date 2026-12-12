@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#1c2540"/><stop offset="1" stop-color="#0b0f1a"/></radialGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1fb"/><stop offset=".55" stop-color="#b9c0d9"/><stop offset="1" stop-color="#7c85a6"/></linearGradient>
+    <linearGradient id="vi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1222"/><stop offset="1" stop-color="#05070f"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#5ee7ff" stop-opacity=".25"/><stop offset="1" stop-color="#5ee7ff" stop-opacity="0"/></radialGradient>
+    <filter id="bl" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <clipPath id="cp"><rect x="40" y="58" width="120" height="84" rx="34"/></clipPath>
+  </defs>
+  <rect width="200" height="200" fill="url(#bg)"/>
+  <g transform="translate(0 4)">
+    <ellipse cx="100" cy="184" rx="52" ry="6" fill="#000" opacity=".35"/>
+    <line x1="100" y1="34" x2="100" y2="16" stroke="#9aa3c2" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="100" cy="13" r="7" fill="#5ee7ff" filter="url(#bl)"/>
+    <rect x="14" y="80" width="20" height="44" rx="9" fill="#8d96b5"/><rect x="166" y="80" width="20" height="44" rx="9" fill="#8d96b5"/>
+    <circle cx="24" cy="102" r="4" fill="#5ee7ff"/><circle cx="176" cy="102" r="4" fill="#5ee7ff"/>
+    <rect x="28" y="32" width="144" height="134" rx="52" fill="url(#sh)"/>
+    <path d="M52 44 Q100 30 148 44" stroke="#fff" stroke-opacity=".7" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect x="40" y="58" width="120" height="84" rx="34" fill="url(#vi)"/>
+    <g clip-path="url(#cp)">
+      <rect x="40" y="58" width="120" height="84" fill="url(#gl)"/>
+      <g filter="url(#bl)" fill="#5ee7ff" stroke="#5ee7ff">
+        <rect x="64" y="80" width="24" height="26" rx="12" stroke="none"/>
+        <rect x="112" y="80" width="24" height="26" rx="12" stroke="none"/>
+        <path d="M84 120 Q100 128 116 120 Q100 134 84 120Z" stroke-width="3.5" stroke-linejoin="round"/>
+      </g>
+      <ellipse cx="56" cy="122" rx="9" ry="5" fill="#ff7aa8" opacity=".35"/><ellipse cx="144" cy="122" rx="9" ry="5" fill="#ff7aa8" opacity=".35"/>
+      <path d="M48 70 Q70 60 96 62" stroke="#fff" stroke-opacity=".10" stroke-width="7" fill="none" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

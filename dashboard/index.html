@@ -119,6 +119,8 @@ button:disabled{opacity:.5;cursor:default}
 .todoed .tx[contenteditable=true]{outline:1px solid var(--acc);background:#0c0e12;padding:2px 4px;border-radius:4px}
 .todoed .sec{font-size:11px;color:var(--acc);text-transform:uppercase;padding:10px 8px 4px;border:none;letter-spacing:.5px}
 .todoed .nt{display:block;font-size:12px;color:var(--warn)}
+.todoed .nt.needs{color:var(--text);border-left:3px solid var(--warn);padding:4px 8px;margin-top:4px;background:rgba(255,190,60,.08)}
+.todoed .needsTry{display:block;margin-top:4px}.todoed .needsTry button{margin-right:6px}
 .todoed button{padding:1px 7px;font-size:12px}
 textarea,input[type=text]{width:100%;background:#0c0e12;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
 .pcard{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0;display:flex;gap:12px;align-items:center}
@@ -127,27 +129,15 @@ textarea,input[type=text]{width:100%;background:#0c0e12;color:var(--text);border
 pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:640px;overflow:auto}
 .toast{position:fixed;bottom:18px;right:18px;background:#22314f;border:1px solid var(--acc);padding:10px 14px;border-radius:8px;max-width:480px;z-index:30;display:none;white-space:pre-wrap}
 
-.face{width:100%;height:auto;display:block}
-.face .eye{transition:transform .25s}
-.face .pupil{transition:transform .35s}
-.face .lid{transform-origin:center;transform-box:fill-box;transform:scaleY(0);animation:blink 5s infinite}
-@keyframes blink{0%,94%,100%{transform:scaleY(0)}96%{transform:scaleY(1)}}
-.fs-sleep .lid{animation:none;transform:scaleY(1)}
-.fs-offline .head{fill:#3a3f4b}.fs-offline .lid{animation:none;transform:scaleY(1)}
-.fs-coding .pupil{animation:scan 1.6s infinite}
-@keyframes scan{0%,100%{transform:translateX(-5px)}50%{transform:translateX(5px)}}
-.fs-thinking .pupil{transform:translate(4px,-6px)}
-.fs-checking .pupil{transform:translateY(3px)} .fs-checking .glass{opacity:1}
-.fs-learning .book{opacity:1} .fs-learning .pupil{transform:translateY(5px)}
-.face .glass,.face .book,.face .bubble,.face .spark,.face .tear,.face .zz{opacity:0;transition:opacity .4s}
-.fs-thinking .bubble{opacity:1}.fs-thinking .bubble circle{animation:pulse 1.2s infinite}
-.fs-happy .spark{opacity:1;animation:pulse .8s infinite}.fs-sad .tear{opacity:1}
-.fs-sleep .zz{opacity:1;animation:pulse 2s infinite}
-.face .mouth{transition:d .3s}
-.fs-speaking .mouth{animation:talk .22s infinite alternate}
-@keyframes talk{from{transform:scaleY(.4)}to{transform:scaleY(1.5)}}
-.face .mouth{transform-origin:center;transform-box:fill-box}
-.face .cheek{opacity:.0;transition:opacity .4s}.fs-happy .cheek,.fs-speaking .cheek{opacity:.5}
+.face{width:100%;height:auto;display:block;overflow:visible}
+.face .prop{opacity:0;transition:opacity .5s}
+.fs-checking .glass,.fs-learning .book,.fs-thinking .bubble,.fs-happy .spark,.fs-sad .tear,.fs-sleep .zz{opacity:1}
+.fs-thinking .bubble circle{animation:pulse 1.4s infinite}.fs-thinking .bubble circle:nth-child(2){animation-delay:.2s}.fs-thinking .bubble circle:nth-child(3){animation-delay:.4s}
+.fs-happy .spark{animation:pulse .9s infinite}.fs-sleep .zz{animation:pulse 2.2s infinite}
+.fs-checking .glass{animation:sway 1.8s ease-in-out infinite}
+@keyframes sway{50%{transform:translate(-6px,-3px)}}
+.fs-offline .bob{filter:grayscale(1) brightness(.75)}
+#miniFace .prop,#miniFace .pbar{display:none}
 #miniFace{width:34px;height:34px}
 .talk{display:grid;gap:14px;grid-template-columns:minmax(260px,360px) minmax(0,1fr);padding:14px 18px}
 .chat{height:440px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px}
@@ -169,6 +159,17 @@ pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0
 .wthumbs img{height:58px;border-radius:5px;border:2px solid transparent;cursor:pointer;background:#000}
 .wthumbs img.on{border-color:var(--acc)}
 .wcode{max-height:320px;overflow:auto}
+.dropping{outline:3px dashed var(--acc);outline-offset:-6px;background:#1a2740}
+.dropHint{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:18px;color:#fff;background:#0b1830cc;border-radius:10px;z-index:4;pointer-events:none}
+.dropping .dropHint{display:flex}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{display:flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:12px;max-width:260px}
+.chip img{height:34px;width:34px;object-fit:cover;border-radius:4px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{padding:0 6px}
+.msg .thumbs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.msg .thumbs img{height:64px;border-radius:5px;cursor:zoom-in}
+.attActs{align-self:flex-start;display:flex;flex-wrap:wrap;gap:6px}
 .talkTodo{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
 .talkTodo li{display:flex;gap:6px;align-items:flex-start;padding:5px 4px;border-bottom:1px solid var(--line);font-size:13px}
 .talkTodo li.cur{background:#1e2c45;border-left:3px solid var(--acc)}
@@ -479,14 +480,21 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   </div>
   <div class="card">
     <h2>Talk to Qwen <span class="spacer"></span><button class="primary" id="talkStart2" title="Start the TODO loop from the first unfinished item">▶ Start TODO list</button><button class="restartBtn" title="Stop the current try (undone safely) and start again from the first unfinished item">↻ Restart</button><button id="quickStatus">What are you doing?</button><button id="clearChat" title="Remove all messages from this chat">🗑 Clear chat</button></h2>
-    <div class="chat" id="chat"></div>
+    <div style="position:relative" id="chatDrop">
+      <div class="dropHint">Drop images, files or folders for Qwen</div>
+      <div class="chat" id="chat"></div>
+    </div>
+    <div class="chips" id="attChips"></div>
     <div class="btns">
       <button class="mic" id="micBtn" title="Click, talk, click again">🎤</button>
+      <button id="attFile" title="Attach images or files for Qwen to look at (or drag them into the chat)">📎</button>
+      <button id="attDir" title="Attach a whole folder">📁</button>
+      <input type="file" id="attFileIn" multiple style="display:none"><input type="file" id="attDirIn" webkitdirectory multiple style="display:none">
       <input type="text" id="chatIn" placeholder="Ask Qwen something… (status questions are answered instantly; other questions make Qwen pause coding for about 20-60 s)" style="flex:1">
       <button class="primary" id="chatSend">Ask</button>
       <button id="talkTasks" title="Qwen breaks what you typed (or last said) into small TODO tasks for you to check and add">📋 Make TODO tasks</button>
     </div>
-    <div class="small">Tip: start with "add a task:" (or "new task", "todo:") to have Qwen break a job into TODO tasks you can check and add. Say "delete item 2" (or "delete the export task") to remove one, "restart" or "start the todo list" to get Qwen going. Hover over a message and press ✕ to remove it. Start with "redirect" (for example "redirect: reuse the existing helper function") to put what you say into the Redirect box instead.</div>
+    <div class="small">Tip: start with "add a task:" (or "new task", "todo:") to have Qwen break a job into TODO tasks you can check and add. Say "delete item 2" (or "delete the export task") to remove one, "restart" or "start the todo list" to get Qwen going. Hover over a message and press ✕ to remove it. Drag images, files or folders into the chat (or use 📎 / 📁, or paste a screenshot with Ctrl+V) and ask Qwen about them. Start with "redirect" (for example "redirect: reuse the existing helper function") to put what you say into the Redirect box instead.</div>
   </div>
   <div class="card">
     <h2>👀 Watch Qwen work <span class="pill" id="wTry"></span><span class="spacer"></span><span class="small" id="wWhen"></span></h2>
@@ -507,7 +515,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
         <div class="wthumbs" id="wThumbs"></div>
       </div>
     </div>
-    <h2 style="margin-top:12px;font-size:13px">Code he is changing now <span class="small" id="wCodeTop"></span></h2>
+    <h2 style="margin-top:12px;font-size:13px">Code it is changing now <span class="small" id="wCodeTop"></span></h2>
     <div class="wcode" id="wCode"></div>
   </div>
   <div class="card">
@@ -906,9 +914,10 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 });
 // When the dashboard page is updated on disk, offer a reload (so new features show up without hunting for Ctrl+F5)
 let PAGE_VER = null;
+let USER = 'there';
 async function checkVersion() {
   try {
-    const v = (await get('/api/version')).v;
+    const vv = await get('/api/version'), v = vv.v; if (vv.user) USER = vv.user;
     if (PAGE_VER === null) PAGE_VER = v;
     else if (v !== PAGE_VER && !$('#updBar')) {
       const b = document.createElement('div'); b.id = 'updBar';
@@ -1104,7 +1113,7 @@ async function loadTodo() {
     const locked = running && k === curIdx;
     html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''}" data-i="${k}">
       <input type="checkbox" ${it.done ? 'checked' : ''} ${locked ? 'disabled' : ''} data-act="toggle" title="Tick = done (asks first)">
-      <span class="tx" data-act="edit" data-locked="${locked}">${esc(it.text)}${it.notes.map(n => `<span class="nt">${esc(n)}</span>`).join('')}</span>
+      <span class="tx" data-act="edit" data-locked="${locked}">${esc(it.text)}${it.notes.map(n => needsHtml(n) || `<span class="nt">${esc(n)}</span>`).join('')}</span>
       <button data-act="up" ${locked ? 'disabled' : ''} title="Move up">↑</button><button data-act="down" ${locked ? 'disabled' : ''} title="Move down">↓</button>
       ${it.done ? '' : '<button data-act="split" title="Split this job into smaller ones">✂</button><button data-act="here" title="Restart Qwen on this item now">▶</button>'}<button data-act="ins" title="Insert a new item below this one">+</button><button data-act="delete" ${locked ? 'disabled' : ''} title="Delete">✕</button></li>`;
   });
@@ -1149,9 +1158,16 @@ function primaryLabel() {
   if (b) b.textContent = n > 1 ? `Add as ${n} tasks` : 'Add it';
 }
 $('#splitText').addEventListener('input', primaryLabel);
-function openAdd(text, after, qwenParts) {
+function dupTips(dupes) {
+  return (dupes || []).map(d => `May already be in the project: “${d.part.slice(0, 70)}${d.part.length > 70 ? '…' : ''}”. ${d.reasons.join('. ')}. Qwen checks first and marks it “already done” if so, but you can drop it here.`);
+}
+async function dupCheck(parts) {
+  try { const r = await post('/api/dupcheck', {parts}); return r.ok ? r.dupes : []; } catch (e) { return []; }
+}
+function openAdd(text, after, qwenParts, extraTips) {
   const R = reviewItem(text); SPLIT = {mode: 'add', text, after};
   if (qwenParts && qwenParts.length) { R.parts = qwenParts; R.tips = [`Qwen split this into ${qwenParts.length} task${qwenParts.length > 1 ? 's' : ''}. Check them, change anything, then add them.`]; }
+  if (extraTips && extraTips.length) R.tips = extraTips.concat(R.tips);
   $('#splitHead').textContent = '✚ Check this new item before it goes to Qwen';
   $('#splitTips').innerHTML = R.tips.map(t => `<li>${esc(t)}</li>`).join('');
   $('#splitOrig').textContent = 'You typed: ' + text;
@@ -1161,11 +1177,11 @@ function openAdd(text, after, qwenParts) {
     '<button data-sp="qwen" title="Qwen suggests the breakdown (takes 10 to 60 seconds)">🧠 Ask Qwen to break it down</button><button data-sp="cancel">Cancel</button>';
   primaryLabel(); $('#splitModal').classList.add('on'); $('#splitText').focus();
 }
-function addNew(text, after) {
+async function addNew(text, after) {
   if (!$('#checkItems').checked) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
-  const R = reviewItem(text);
-  if (R.parts.length < 2 && !R.tips.length) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
-  openAdd(text, after);
+  const R = reviewItem(text), dt = dupTips(await dupCheck(R.parts.length > 1 ? R.parts : [text]));
+  if (R.parts.length < 2 && !R.tips.length && !dt.length) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
+  openAdd(text, after, null, dt);
 }
 { const v = localStorage.getItem('qwen-checkItems'); if (v !== null) $('#checkItems').checked = v === '1'; $('#checkItems').onchange = e => localStorage.setItem('qwen-checkItems', e.target.checked ? '1' : '0'); }
 let SPLIT = null;
@@ -1190,7 +1206,10 @@ $('#splitBtns').addEventListener('click', async e => {
     const r = await post('/api/breakdown', {text: SPLIT.text});
     b.disabled = false; b.textContent = '🧠 Ask Qwen again';
     if (!r.ok || !r.parts.length) return toast(r.msg || 'Qwen gave no tasks back. Try again, or edit the lines yourself.', 9000);
-    $('#splitText').value = r.parts.join('\n'); primaryLabel(); toast(`Qwen suggested ${r.parts.length} task${r.parts.length > 1 ? 's' : ''} (${r.secs}s). Edit them if you like.`);
+    $('#splitText').value = r.parts.join('\n'); primaryLabel();
+    const dt = dupTips(await dupCheck(r.parts));
+    if (dt.length) $('#splitTips').innerHTML = dt.map(t => `<li>${esc(t)}</li>`).join('') + $('#splitTips').innerHTML;
+    toast(`Qwen suggested ${r.parts.length} task${r.parts.length > 1 ? 's' : ''} (${r.secs}s). Edit them if you like.`);
     return;
   }
   const parts = $('#splitText').value.split('\n').map(x => x.trim()).filter(Boolean);
@@ -1212,6 +1231,18 @@ $('#splitBtns').addEventListener('click', async e => {
   await loadTodo(); pollSys(); setTimeout(() => { if (VIEW === 'todo') loadTodo(); }, 7000);
 });
 $('#splitModal').addEventListener('click', e => { if (e.target.id === 'splitModal') $('#splitModal').classList.remove('on'); });
+// "> Needs you: why | Try: a | Try: b" = Qwen found the item does not fit the project and suggests other wording.
+function needsParse(n) {
+  const m = /^>\s*Needs you:\s*(.*)$/i.exec(n || ''); if (!m) return null;
+  const bits = m[1].split(/\s*\|\s*/), why = bits.shift() || '';
+  return {why, tries: bits.map(b => b.replace(/^Try:\s*/i, '').trim()).filter(Boolean)};
+}
+function needsHtml(n) {
+  const N = needsParse(n); if (!N) return '';
+  return `<span class="nt needs">🙋 Qwen needs you: ${esc(N.why)}` +
+    N.tries.map((t, j) => `<span class="needsTry"><button data-act="usesug" data-s="${j}" title="Replace the item with this wording and let Qwen carry on">Use this</button> ${esc(t)}</span>`).join('') +
+    `<span class="needsTry"><button data-act="usesug" data-s="-1" title="Keep the item as it is and remove this note">Keep it as is</button></span></span>`;
+}
 async function todoOp(b) { const r = await post('/api/todo', {...b, hash: TODO.hash}); if (!r.ok) toast(r.msg, 9000); await loadTodo(); pollState(); }
 $('#todoList').addEventListener('click', async e => {
   const act = e.target.dataset.act; if (!act) return;
@@ -1222,6 +1253,14 @@ $('#todoList').addEventListener('click', async e => {
     const q = it.done ? 'Mark this item as NOT done, so Qwen does it again?' : 'Mark this item as done? Qwen will skip it.' + ($('#hideDone').checked ? '\n(Finished items are hidden while "hide finished items" is ticked.)' : '');
     if (!confirm(q + '\n\n' + it.text.slice(0, 200))) return;
     return todoOp({op: 'toggle', i});
+  }
+  if (act === 'usesug') {
+    e.stopPropagation();
+    const it = TODO.items[i], N = it.notes.map(needsParse).find(Boolean); if (!N) return;
+    const j = +e.target.dataset.s, text = j >= 0 ? N.tries[j] : it.text;
+    await todoOp({op: 'resolve_needs', i, text});
+    toast(j >= 0 ? 'Changed the item. Press ▶ on it (or Restart Qwen) to let it carry on.' : 'Kept the item and removed the note.', 9000);
+    return;
   }
   if (act === 'up' || act === 'down') return todoOp({op: 'move', i, dir: act});
   if (act === 'here') return restartQwen(TODO.items[i].text);
@@ -1269,29 +1308,50 @@ async function loadLessons() {
 
 
 // ---------------------------------------------------------------- phase 2: face, voice, talk, redirect
+// ---- Qwen's face: a robot head with a glass visor; glowing eyes and mouth are drawn every frame so they can
+// blink, look around, change expression smoothly and move the mouth with the real voice.
+const FACE_IDS = ['miniFace', 'bigFace', 'heroFace'];
+const FACE_COL = {coding: '#5ee7ff', thinking: '#b79bff', checking: '#ffcf5c', learning: '#ffb35c', happy: '#6dffa8', sad: '#7fb2ff',
+  speaking: '#5ee7ff', sleep: '#7d8bb0', offline: '#5b6170'};
 function faceSVG(id) {
   return `<svg class="face" id="${id}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-  <defs><radialGradient id="g${id}" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#7d6bff"/><stop offset="1" stop-color="#3b2fb0"/></radialGradient></defs>
-  <line x1="100" y1="22" x2="100" y2="8" stroke="#8d86d8" stroke-width="4"/><circle cx="100" cy="7" r="6" fill="#ffd166"/>
-  <rect class="head" x="28" y="24" width="144" height="140" rx="46" fill="url(#g${id})"/>
-  <rect x="44" y="52" width="112" height="78" rx="30" fill="#151a2b"/>
-  <g class="eye"><ellipse cx="78" cy="88" rx="15" ry="17" fill="#e9f3ff"/><circle class="pupil" cx="78" cy="90" r="7.5" fill="#1b2340"/><circle cx="81" cy="86" r="2.5" fill="#fff"/>
-    <rect class="lid" x="62" y="70" width="32" height="36" rx="10" fill="#151a2b"/></g>
-  <g class="eye"><ellipse cx="122" cy="88" rx="15" ry="17" fill="#e9f3ff"/><circle class="pupil" cx="122" cy="90" r="7.5" fill="#1b2340"/><circle cx="125" cy="86" r="2.5" fill="#fff"/>
-    <rect class="lid" x="106" y="70" width="32" height="36" rx="10" fill="#151a2b"/></g>
-  <ellipse class="cheek" cx="58" cy="116" rx="8" ry="5" fill="#ff7aa8"/><ellipse class="cheek" cx="142" cy="116" rx="8" ry="5" fill="#ff7aa8"/>
-  <path class="mouth" d="M84 116 Q100 124 116 116" stroke="#9ff0d0" stroke-width="5" fill="none" stroke-linecap="round"/>
-  <g class="glass"><circle cx="150" cy="150" r="16" fill="none" stroke="#ffd166" stroke-width="5"/><line x1="162" y1="162" x2="178" y2="178" stroke="#ffd166" stroke-width="6" stroke-linecap="round"/></g>
-  <g class="book"><rect x="70" y="160" width="60" height="30" rx="4" fill="#e7b04a"/><line x1="100" y1="160" x2="100" y2="190" stroke="#8a5d14" stroke-width="3"/></g>
-  <g class="bubble"><circle cx="168" cy="40" r="5" fill="#cfd5e2"/><circle cx="182" cy="24" r="8" fill="#cfd5e2"/></g>
-  <g class="spark"><text x="10" y="40" font-size="26">✨</text><text x="160" y="190" font-size="22">✨</text></g>
-  <path class="tear" d="M140 100 q6 12 0 16 q-6 -4 0 -16z" fill="#6ec3ff"/>
-  <g class="zz" fill="#cfd5e2" font-weight="700"><text x="150" y="40" font-size="20">z</text><text x="166" y="26" font-size="14">z</text></g>
-  <rect x="58" y="164" width="84" height="14" rx="7" fill="#2a2f3a"/><rect id="${id}-bar" x="58" y="164" width="0" height="14" rx="7" fill="#3fbf7f"/>
+  <defs>
+    <linearGradient id="sh${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1fb"/><stop offset=".55" stop-color="#b9c0d9"/><stop offset="1" stop-color="#7c85a6"/></linearGradient>
+    <linearGradient id="vi${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1222"/><stop offset="1" stop-color="#05070f"/></linearGradient>
+    <radialGradient id="gl${id}" cx="50%" cy="50%" r="60%"><stop offset="0" class="gstop" stop-color="#5ee7ff" stop-opacity=".22"/><stop offset="1" stop-color="#5ee7ff" stop-opacity="0"/></radialGradient>
+    <filter id="bl${id}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <clipPath id="cp${id}"><rect x="40" y="58" width="120" height="84" rx="34"/></clipPath>
+  </defs>
+  <g class="bob">
+    <ellipse cx="100" cy="190" rx="52" ry="6" fill="#000" opacity=".25"/>
+    <line x1="100" y1="34" x2="100" y2="16" stroke="#9aa3c2" stroke-width="4" stroke-linecap="round"/>
+    <circle class="ant" cx="100" cy="13" r="7" fill="#5ee7ff" filter="url(#bl${id})"/>
+    <rect x="14" y="80" width="20" height="44" rx="9" fill="#8d96b5"/><rect x="166" y="80" width="20" height="44" rx="9" fill="#8d96b5"/>
+    <circle class="led" cx="24" cy="102" r="4" fill="#5ee7ff"/><circle class="led" cx="176" cy="102" r="4" fill="#5ee7ff"/>
+    <rect x="28" y="32" width="144" height="134" rx="52" fill="url(#sh${id})"/>
+    <path d="M52 44 Q100 30 148 44" stroke="#fff" stroke-opacity=".7" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect x="40" y="58" width="120" height="84" rx="34" fill="url(#vi${id})"/>
+    <g clip-path="url(#cp${id})">
+      <rect x="40" y="58" width="120" height="84" fill="url(#gl${id})"/>
+      <g class="glow" filter="url(#bl${id})" fill="#5ee7ff" stroke="#5ee7ff">
+        <g class="eyeL"><rect class="ecap" x="64" y="80" width="24" height="26" rx="12" stroke="none"/><path class="earc" d="M64 96 Q76 80 88 96" fill="none" stroke-width="5" stroke-linecap="round" opacity="0"/></g>
+        <g class="eyeR"><rect class="ecap" x="112" y="80" width="24" height="26" rx="12" stroke="none"/><path class="earc" d="M112 96 Q124 80 136 96" fill="none" stroke-width="5" stroke-linecap="round" opacity="0"/></g>
+        <path class="mouth" d="M86 122 Q100 126 114 122 Q100 126 86 122Z" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+      </g>
+      <ellipse class="cheek" cx="56" cy="122" rx="9" ry="5" fill="#ff7aa8" opacity="0"/><ellipse class="cheek" cx="144" cy="122" rx="9" ry="5" fill="#ff7aa8" opacity="0"/>
+      <path d="M48 70 Q70 60 96 62" stroke="#fff" stroke-opacity=".10" stroke-width="7" fill="none" stroke-linecap="round"/>
+    </g>
+    <g class="prop glass"><circle cx="152" cy="150" r="15" fill="#ffffff22" stroke="#ffcf5c" stroke-width="5"/><line x1="163" y1="161" x2="178" y2="176" stroke="#ffcf5c" stroke-width="6" stroke-linecap="round"/></g>
+    <g class="prop book"><path d="M66 172 Q83 164 100 172 Q117 164 134 172 L134 192 Q117 184 100 192 Q83 184 66 192Z" fill="#ffb35c" stroke="#8a5d14" stroke-width="2"/><line x1="100" y1="172" x2="100" y2="192" stroke="#8a5d14" stroke-width="2"/></g>
+    <g class="prop bubble" fill="#cfd5f2"><circle cx="164" cy="40" r="4"/><circle cx="176" cy="28" r="6"/><circle cx="190" cy="12" r="8"/></g>
+    <g class="prop spark" fill="#ffe27a"><path d="M18 40 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/><path d="M178 160 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z"/></g>
+    <path class="prop tear" d="M140 108 q7 13 0 18 q-7 -5 0 -18z" fill="#7fb2ff"/>
+    <g class="prop zz" fill="#cfd5f2" font-weight="800" font-family="Segoe UI,sans-serif"><text x="150" y="44" font-size="20">z</text><text x="166" y="28" font-size="14">z</text></g>
+    <rect x="58" y="172" width="84" height="10" rx="5" fill="#2a2f3a" class="pbar"/><rect id="${id}-bar" x="58" y="172" width="0" height="10" rx="5" fill="#3fbf7f" class="pbar"/>
+  </g>
   </svg>`;
 }
-$('#miniFaceWrap').innerHTML = faceSVG('miniFace'); $('#bigFaceWrap').innerHTML = faceSVG('bigFace'); $('#heroFaceWrap').innerHTML = faceSVG('heroFace');
-const MOUTHS = {happy: 'M80 112 Q100 134 120 112', sad: 'M84 124 Q100 112 116 124', neutral: 'M84 116 Q100 124 116 116', o: 'M92 118 Q100 128 108 118 Q100 110 92 118'};
+FACE_IDS.forEach(id => { const w = document.getElementById(id + 'Wrap'); if (w) w.innerHTML = faceSVG(id); });
 let faceMood = null, moodUntil = 0, speaking = false;
 function faceState() {
   if (speaking) return 'speaking';
@@ -1310,19 +1370,95 @@ function faceState() {
   }
   return 'thinking';
 }
+// Target expression for each state: eye openness, happy arcs, tilt (sad), gaze, smile, mouth width
+const EXPR = {
+  coding:   {open: .9, arc: 0, tilt: 0, smile: .15, w: 26, gy: 2},
+  thinking: {open: .75, arc: 0, tilt: 0, smile: 0, w: 18, gx: 6, gy: -7, squintR: .35},
+  checking: {open: .5, arc: 0, tilt: 0, smile: -.05, w: 20, gy: 3},
+  learning: {open: .7, arc: 0, tilt: 0, smile: .3, w: 22, gy: 6},
+  happy:    {open: 1, arc: 1, tilt: 0, smile: 1, w: 36, gy: 0, cheek: .6},
+  sad:      {open: .65, arc: 0, tilt: 1, smile: -.8, w: 24, gy: 4},
+  speaking: {open: .95, arc: 0, tilt: 0, smile: .35, w: 30, gy: 0, cheek: .35},
+  sleep:    {open: .07, arc: 0, tilt: 0, smile: .1, w: 18, gy: 2},
+  offline:  {open: .12, arc: 0, tilt: 0, smile: -.2, w: 16, gy: 2},
+};
+const FACE = {open: .9, arc: 0, tilt: 0, smile: .1, w: 26, gx: 0, gy: 0, sq: 0, cheek: 0, mouth: 0, col: [94, 231, 255]};
+let blinkAt = Date.now() + 2500, blinkT = 0, lookAt = Date.now() + 3000, lookX = 0, lookY = 0, mouseX = null, mouseY = null, mouthKick = 0;
+addEventListener('mousemove', e => { mouseX = e.clientX / innerWidth - .5; mouseY = e.clientY / innerHeight - .5; });
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// Lip-sync: the offline voice plays through an audio analyser, so the mouth follows how loud the voice is right now.
+let AC = null, AN = null, ABUF = null;
+function lipLevel() {
+  if (AN && audioEl && !audioEl.paused) { AN.getByteTimeDomainData(ABUF); let s = 0; for (let i = 0; i < ABUF.length; i++) { const v = (ABUF[i] - 128) / 128; s += v * v; } return Math.min(1, Math.sqrt(s / ABUF.length) * 5.5); }
+  if (speaking) { mouthKick *= .86; return Math.min(1, .25 + .35 * Math.abs(Math.sin(Date.now() / 95)) * Math.abs(Math.sin(Date.now() / 160)) + mouthKick); }
+  return 0;
+}
+function hookLipSync(a) {
+  try {
+    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); AN = AC.createAnalyser(); AN.fftSize = 512; ABUF = new Uint8Array(AN.fftSize); AN.connect(AC.destination); }
+    if (AC.state !== 'running') return;   // never route audio through a paused context (it would be silent)
+    AC.createMediaElementSource(a).connect(AN);
+  } catch (e) {}
+}
+['click', 'keydown'].forEach(ev => addEventListener(ev, () => { if (AC && AC.state !== 'running') AC.resume(); else if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); AN = AC.createAnalyser(); AN.fftSize = 512; ABUF = new Uint8Array(AN.fftSize); AN.connect(AC.destination); } catch (e) {} } }, {once: false, passive: true}));
+let faceLast = 0, faceStateNow = 'sleep';
+function faceFrame(t) {
+  requestAnimationFrame(faceFrame);
+  if (t - faceLast < 33) return; const dt = Math.min(.1, (t - faceLast) / 1000); faceLast = t;
+  const st = faceStateNow, E = EXPR[st] || EXPR.coding, k = 1 - Math.pow(.001, dt), now = Date.now();
+  // blinking (not while asleep), and small random glances
+  if (now > blinkAt && st !== 'sleep' && st !== 'offline') { blinkT = 1; blinkAt = now + 2200 + Math.random() * 4200; if (Math.random() < .2) blinkAt = now + 260; }
+  blinkT = Math.max(0, blinkT - dt * 7);
+  if (now > lookAt) { lookX = (Math.random() - .5) * 8; lookY = (Math.random() - .5) * 4; lookAt = now + 1200 + Math.random() * 2600; }
+  let gx = E.gx ?? lookX, gy = (E.gy ?? 0) + (E.gx == null ? lookY * .5 : 0);
+  if (st === 'coding') gx = Math.sin(now / 380) * 6;
+  if ((st === 'speaking' || st === 'sleep' || st === 'happy') && mouseX != null) { gx = mouseX * 14; gy = mouseY * 8; }
+  const lerp = (a, b) => a + (b - a) * k;
+  FACE.open = lerp(FACE.open, E.open); FACE.arc = lerp(FACE.arc, E.arc); FACE.tilt = lerp(FACE.tilt, E.tilt);
+  FACE.smile = lerp(FACE.smile, E.smile); FACE.w = lerp(FACE.w, E.w); FACE.gx = lerp(FACE.gx, gx); FACE.gy = lerp(FACE.gy, gy);
+  FACE.sq = lerp(FACE.sq, E.squintR || 0); FACE.cheek = lerp(FACE.cheek, E.cheek || 0);
+  FACE.mouth = FACE.mouth + (lipLevel() - FACE.mouth) * (speaking ? .55 : k);
+  const tc = hex2rgb(FACE_COL[st] || '#5ee7ff'); FACE.col = FACE.col.map((c, i) => lerp(c, tc[i]));
+  const col = `rgb(${FACE.col.map(Math.round).join(',')})`;
+  const breathe = Math.sin(now / 900) * (st === 'sleep' ? 2.2 : 1.1);
+  const open = Math.max(.06, FACE.open * (1 - blinkT * .95));
+  for (const id of FACE_IDS) {
+    const el = document.getElementById(id); if (!el) continue;
+    el.querySelector('.bob').setAttribute('transform', `translate(0 ${breathe.toFixed(2)})`);
+    const g = el.querySelector('.glow'); g.setAttribute('fill', col); g.setAttribute('stroke', col);
+    el.querySelectorAll('.led,.ant').forEach(x => x.setAttribute('fill', col));
+    el.querySelector('.gstop').setAttribute('stop-color', col);
+    [['eyeL', 76, -1], ['eyeR', 124, 1]].forEach(([cls, cx, side]) => {
+      const e = el.querySelector('.' + cls), cap = e.querySelector('.ecap'), arc = e.querySelector('.earc');
+      const o = open * (side === 1 ? 1 - FACE.sq * .6 : 1), h = Math.max(3, 28 * o), y = 93 - h / 2 + FACE.gy, x = cx - 12 + FACE.gx;
+      cap.setAttribute('x', x.toFixed(1)); cap.setAttribute('y', y.toFixed(1)); cap.setAttribute('height', h.toFixed(1)); cap.setAttribute('rx', Math.min(12, h / 2).toFixed(1));
+      cap.setAttribute('opacity', (1 - FACE.arc).toFixed(2));
+      arc.setAttribute('d', `M${(x).toFixed(1)} ${(98 + FACE.gy).toFixed(1)} Q${(x + 12).toFixed(1)} ${(80 + FACE.gy).toFixed(1)} ${(x + 24).toFixed(1)} ${(98 + FACE.gy).toFixed(1)}`);
+      arc.setAttribute('opacity', FACE.arc.toFixed(2));
+      e.setAttribute('transform', `rotate(${(FACE.tilt * 14 * -side).toFixed(1)} ${cx} 93)`);
+    });
+    const w = FACE.w + FACE.mouth * 4, m = FACE.mouth, s = FACE.smile, y0 = 123 + FACE.gy * .3, cx = 100 + FACE.gx * .4;
+    const top = y0 + s * 6 - m * 3, bot = y0 + s * 9 + m * 17 + 1;
+    el.querySelector('.mouth').setAttribute('d', `M${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${top.toFixed(1)} ${(cx + w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${bot.toFixed(1)} ${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)}Z`);
+    el.querySelectorAll('.cheek').forEach(c => c.setAttribute('opacity', FACE.cheek.toFixed(2)));
+  }
+}
+requestAnimationFrame(faceFrame);
+FACE_IDS.forEach(id => { const el = document.getElementById(id); if (el) { el.style.cursor = 'pointer'; el.addEventListener('click', () => { faceMood = 'happy'; moodUntil = Date.now() + 2500; blinkT = 1; updateFace(); }); } });
 const SAYS = {offline: 'Qwen is offline.', sleep: 'Resting. The loop is not running.', thinking: 'Thinking…', coding: 'Writing code…', checking: 'Testing the change…',
   learning: 'Writing down a lesson…', happy: 'That one passed!', sad: 'That try failed. Learning from it…', speaking: ''};
 function updateFace() {
-  const st = faceState();
-  for (const id of ['miniFace', 'bigFace', 'heroFace']) {
+  const st = faceState(); faceStateNow = st;
+  for (const id of FACE_IDS) {
     const el = document.getElementById(id); if (!el) continue;
     el.setAttribute('class', 'face fs-' + st);
-    el.querySelector('.mouth').setAttribute('d', st === 'happy' ? MOUTHS.happy : st === 'sad' ? MOUTHS.sad : st === 'speaking' ? MOUTHS.o : st === 'checking' ? MOUTHS.o : MOUTHS.neutral);
     const T = S && S.todo; const bar = document.getElementById(id + '-bar');
     if (bar && T) bar.setAttribute('width', 84 * (T.done / Math.max(1, T.done + T.open)));
   }
   if (st !== 'speaking') $('#faceSay').textContent = SAYS[st] || '';
   $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
+  const T = S && S.todo;
+  document.title = `Qwen · ${({coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
 }
 
 // ---- speech out: one queue for everything, so Qwen never talks over himself
@@ -1351,7 +1487,7 @@ function playOne(text, gen, blobP) {
       const blob = await blobP;
       if (gen !== speechGen) return res();
       if (blob) {
-        const url = URL.createObjectURL(blob), a = new Audio(url); audioEl = a;
+        const url = URL.createObjectURL(blob), a = new Audio(url); audioEl = a; hookLipSync(a);
         speaking = true; updateFace(); $('#faceSay').textContent = text;
         a.onended = a.onerror = () => { if (audioEl === a) audioEl = null; speaking = false; updateFace(); URL.revokeObjectURL(url); res(); };
         try { await a.play(); } catch (e) { a.onended(); }
@@ -1362,6 +1498,7 @@ function playOne(text, gen, blobP) {
     const u = new SpeechSynthesisUtterance(text); const v = browserVoice(); if (v) u.voice = v;
     u.rate = voiceSpeed(); $('#faceSay').textContent = text;
     u.onstart = () => { speaking = true; updateFace(); };
+    u.onboundary = () => { mouthKick = .75; };
     u.onend = u.onerror = () => { speaking = false; updateFace(); res(); };
     speechSynthesis.speak(u);
   });
@@ -1577,7 +1714,7 @@ async function talkToTasks(text) {
   if (!text) return toast('Type or say the job first, then press 📋 Make TODO tasks.');
   text = text.replace(TASK_RE, '').trim() || text;
   addMsg('me', '📋 ' + text); $('#chatIn').value = '';
-  const w = addMsg('sys', SYS && SYS.loop ? 'Qwen is breaking that into tasks (he pauses his coding for a few seconds)…' : 'Qwen is breaking that into tasks…');
+  const w = addMsg('sys', SYS && SYS.loop ? 'Qwen is breaking that into tasks (its coding pauses for a few seconds)…' : 'Qwen is breaking that into tasks…');
   let r;
   try { r = await post('/api/breakdown', {text}); } catch (e) { r = {ok: false, msg: 'Could not reach Qwen.'}; }
   w.remove();
@@ -1587,12 +1724,103 @@ async function talkToTasks(text) {
     speak(`I'd do that as ${r.parts.length} task${r.parts.length > 1 ? 's' : ''}. Check them, then press Add to put them on the list.`);
   }
   if (!TODO) await loadTodo();
-  openAdd(text, null, r.parts);
+  openAdd(text, null, r.parts, dupTips(await dupCheck(r.parts || [text])));
+}
+// ---- attachments: drag & drop or 📎 into the chat. Saved in the project's _inbox folder, then sent to Qwen with the message.
+let PEND = {batch: null, files: []}, LAST_ATT = null;
+const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
+const inboxUrl = (batch, rel) => fileUrl(S.project + '\\_inbox\\' + batch + '\\' + rel.replace(/\//g, '\\'), Date.now());
+const isImg = n => /\.(png|jpe?g|gif|webp|bmp)$/i.test(n);
+function renderChips() {
+  $('#attChips').innerHTML = PEND.files.map((f, i) => `<div class="chip">${isImg(f.rel) ? `<img src="${inboxUrl(PEND.batch, f.rel)}">` : (f.rel.includes('/') ? '📁' : '📄')}<span title="${esc(f.rel)}">${esc(f.rel)}</span><button data-ci="${i}" title="Don't send this one">✕</button></div>`).join('') +
+    (PEND.files.length ? `<span class="small" style="align-self:center">${PEND.files.length} file(s) ready · type what Qwen should do with them, then Ask</span>` : '');
+}
+$('#attChips').addEventListener('click', e => { if (e.target.dataset.ci) { PEND.files.splice(+e.target.dataset.ci, 1); renderChips(); } });
+async function uploadFiles(list) {
+  if (!list.length) return;
+  if (list.length > 500) { toast('That is a lot of files. Only the first 500 are added.'); list = list.slice(0, 500); }
+  if (!PEND.batch) PEND.batch = stamp();
+  const w = addMsg('sys', `Saving ${list.length} file(s) for Qwen…`);
+  let n = 0;
+  for (const {file, rel} of list) {
+    try {
+      const r = await fetch(`/api/inbox/upload?batch=${encodeURIComponent(PEND.batch)}&path=${encodeURIComponent(rel)}`, {method: 'POST', body: file});
+      const d = await r.json();
+      if (d.ok) { PEND.files.push({rel: d.rel.split('/').slice(2).join('/')}); n++; } else toast(rel + ': ' + d.msg, 7000);
+    } catch (e) { toast('Could not save ' + rel); }
+    if (n % 10 === 0) w.textContent = `Saving files for Qwen… ${n} of ${list.length}`;
+  }
+  w.remove(); renderChips(); $('#chatIn').focus();
+}
+function walkEntry(entry, path, out) {
+  return new Promise(res => {
+    if (out.length >= 500) return res();
+    if (entry.isFile) entry.file(f => { out.push({file: f, rel: path + f.name}); res(); }, () => res());
+    else if (entry.isDirectory) {
+      if (/^(\.git|node_modules|__pycache__|\.venv|venv)$/.test(entry.name)) return res();
+      const rd = entry.createReader(), all = [];
+      const more = () => rd.readEntries(async es => { if (!es.length) { for (const c of all) await walkEntry(c, path + entry.name + '/', out); res(); } else { all.push(...es); more(); } }, () => res());
+      more();
+    } else res();
+  });
+}
+const dz = $('#chatDrop');
+['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dropping'); }));
+['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || !dz.contains(e.relatedTarget)) dz.classList.remove('dropping'); }));
+dz.addEventListener('drop', async e => {
+  const items = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const out = [];
+  if (items.length) for (const en of items) await walkEntry(en, '', out);
+  else for (const f of e.dataTransfer.files) out.push({file: f, rel: f.name});
+  uploadFiles(out);
+});
+$('#attFile').onclick = () => $('#attFileIn').click();
+$('#attDir').onclick = () => $('#attDirIn').click();
+$('#attFileIn').onchange = e => { uploadFiles([...e.target.files].map(f => ({file: f, rel: f.name}))); e.target.value = ''; };
+$('#attDirIn').onchange = e => { uploadFiles([...e.target.files].map(f => ({file: f, rel: f.webkitRelativePath || f.name}))); e.target.value = ''; };
+function attNote(att) { return `Files ${USER === 'there' ? 'the user' : USER} gave you are in the project folder under _inbox/${att.batch}/ : ` + att.files.slice(0, 20).map(f => f.rel).join(', ') + (att.files.length > 20 ? ' …' : '') + '.'; }
+function attActions(att) {
+  const d = document.createElement('div'); d.className = 'attActs';
+  d.innerHTML = '<button data-aa="tasks" title="Qwen turns your request + these files into TODO tasks">📋 Make TODO tasks with these</button><button data-aa="copy" title="Copy the files into a folder of the project">📂 Copy into the project…</button><button data-aa="open">Open the inbox folder</button>';
+  d.onclick = async e => {
+    const a = e.target.dataset.aa; if (!a) return;
+    if (a === 'open') return post('/api/open', {what: 'inbox'});
+    if (a === 'tasks') { const t = prompt('What should Qwen do with these files? (Qwen turns it into TODO tasks.)', att.text || ''); if (t) talkToTasks(t + '\n\n' + attNote(att)); return; }
+    if (a === 'copy') {
+      const dest = prompt('Copy them into which folder of the project? (for example assets/images)', 'assets/' + (att.files.every(f => isImg(f.rel)) ? 'images' : 'imported'));
+      if (!dest) return;
+      if (!confirm(`Copy ${att.files.length} file(s) into ${dest}/ in ${S.name}? Files that already exist there are not overwritten.`)) return;
+      const r = await post('/api/inbox/copy', {batch: att.batch, dest}); addMsg('sys', r.msg);
+    }
+  };
+  $('#chat').appendChild(d); $('#chat').scrollTop = 1e9;
+}
+async function askWithFiles(text) {
+  const att = {batch: PEND.batch, files: PEND.files.slice(), text};
+  PEND = {batch: null, files: []}; renderChips();
+  text = text || 'Have a look at what I attached and tell me what it is and how we could use it in this project.';
+  if (TASK_RE.test(text)) { LAST_ATT = att; return talkToTasks(text + '\n\n' + attNote(att)); }
+  const m = addMsg('me', text); $('#chatIn').value = '';
+  const th = document.createElement('div'); th.className = 'thumbs';
+  th.innerHTML = att.files.slice(0, 12).map(f => isImg(f.rel) ? `<img src="${inboxUrl(att.batch, f.rel)}" data-z="1" title="${esc(f.rel)}">` : `<span class="small">📄 ${esc(f.rel)}</span>`).join(' ') + (att.files.length > 12 ? `<span class="small">+${att.files.length - 12} more</span>` : '');
+  m.insertBefore(th, m.querySelector('.del'));
+  const w = addMsg('sys', SYS && SYS.loop ? 'Qwen will look at them after its current step…' : 'Qwen is looking at them…');
+  chatHistory.push({role: 'user', content: text + ' [' + attNote(att) + ']'});
+  try {
+    const b = addMsg('qwen', '…');
+    const reply = await askStream(text, b, att.batch);
+    w.remove();
+    if (!reply) { b.remove(); addMsg('sys', 'No answer came back.'); return; }
+    chatHistory.push({role: 'assistant', content: reply});
+    LAST_ATT = att; attActions(att);
+  } catch (e) { w.textContent = 'Could not reach Qwen.'; }
 }
 async function ask(text) {
-  text = text.trim(); if (!text) return;
+  text = text.trim();
+  if (PEND.files.length) return askWithFiles(text);
+  if (!text) return;
   if (talkCommand(text)) return;
-  if (TASK_RE.test(text)) return talkToTasks(text);
+  if (TASK_RE.test(text)) return talkToTasks(LAST_ATT && /\b(it|them|these|those|this|that|the (image|picture|file|folder)s?)\b/i.test(text) ? text + '\n\n' + attNote(LAST_ATT) : text);
   if (/^(redirect|steer|change of plan)\b[:,]?\s*/i.test(text)) { $('#steerText').value = text.replace(/^(redirect|steer|change of plan)\b[:,]?\s*/i, ''); toast('Put into the Redirect box. Pick how to use it.'); return; }
   addMsg('me', text); $('#chatIn').value = '';
   if (/^(status|what('| a)?re you (doing|working on)|what are you up to|how('s| is) it going|progress|where are you|how far)/i.test(text)) { const a = statusText(); addMsg('qwen', a); speak(a); return; }
@@ -1607,6 +1835,7 @@ async function ask(text) {
   } catch (e) { w.textContent = 'Could not reach Qwen.'; }
 }
 $('#chatSend').onclick = () => ask($('#chatIn').value);
+document.addEventListener('paste', e => { if (VIEW !== 'talk') return; const fs = [...(e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); uploadFiles(fs.map((f, i) => ({file: f, rel: f.name && f.name !== 'image.png' ? f.name : `pasted-${stamp()}-${i}.png`}))); } });
 $('#talkTasks').onclick = () => talkToTasks($('#chatIn').value);
 $('#chatIn').onkeydown = e => { if (e.key === 'Enter') ask($('#chatIn').value); };
 $('#quickStatus').onclick = () => { const a = statusText(); addMsg('qwen', a); speak(a); };
@@ -1691,14 +1920,14 @@ function fillVoices() {
   sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('') || '<option value="">default</option>';
   if (opts.some(o => o[0] === saved)) sel.value = saved;
 }
-$('#voicePick').onchange = () => { localStorage.setItem('qwen-voice-' + $('#ttsMode').value, $('#voicePick').value); speak('Hi, this is my new voice.'); };
+$('#voicePick').onchange = () => { localStorage.setItem('qwen-voice-' + $('#ttsMode').value, $('#voicePick').value); speak(USER === 'there' ? 'Hi, this is my new voice.' : `Hi ${USER}, this is my new voice.`); };
 $('#ttsMode').addEventListener('change', () => { stopSpeech(); fillVoices(); });
 { const v = localStorage.getItem('qwen-voiceSpeed'); if (v) $('#voiceSpeed').value = v; }
 const showSpeed = () => $('#voiceSpeedVal').textContent = (+$('#voiceSpeed').value).toFixed(2).replace(/0$/, '') + '×';
 showSpeed();
 $('#voiceSpeed').oninput = showSpeed;
 $('#voiceSpeed').onchange = () => { localStorage.setItem('qwen-voiceSpeed', $('#voiceSpeed').value); };
-$('#voiceTest').onclick = () => { claimSpeaker(); speak('Hi. This is how I sound. I am working on your TODO list.'); };
+$('#voiceTest').onclick = () => { claimSpeaker(); speak(`Hi${USER === 'there' ? '' : ' ' + USER}. This is how I sound. I am working on your TODO list.`); };
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if ($('#ttsMode').value === 'browser') fillVoices(); };
 get('/api/voice').then(d => { PIPER_VOICES = d.piper_voices || []; PIPER_DEFAULT = d.default || PIPER_DEFAULT;
   if (!d.offline) { $('#ttsMode').value = 'browser'; $('#sttMode').value = 'browser'; } fillVoices(); });
@@ -1809,9 +2038,9 @@ document.addEventListener('keyup', e => {
   stop();
 });
 // Spoken replies sentence by sentence, while Qwen is still writing (queueSpeak above)
-async function askStream(text, bubble) {
+async function askStream(text, bubble, batch) {
   stopSpeech(); claimSpeaker();
-  const r = await fetch('/api/chatstream', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: text, history: chatHistory.slice(0, -1)})});
+  const r = await fetch('/api/chatstream', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: text, history: chatHistory.slice(0, -1), attach_batch: batch || null})});
   const rd = r.body.getReader(), dec = new TextDecoder();
   let full = '', spoken = 0;
   while (true) {

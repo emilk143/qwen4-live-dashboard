@@ -33,6 +33,7 @@ import play  # noqa: E402
 import updates  # noqa: E402
 import setup_wizard  # noqa: E402
 import comfy  # noqa: E402
+import inbox  # noqa: E402
 CFG = settings.CFG
 SNAP_ROOT = settings.SNAP_ROOT
 WORK_ROOT = settings.WORK_ROOT
@@ -43,7 +44,7 @@ BELOW_NORMAL = 0x00004000
 IMG = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 AUD = {".wav", ".ogg", ".mp3", ".flac", ".m4a"}
 VID = {".mp4", ".webm"}
-SKIP_DIRS = {".git", "__pycache__", "node_modules", "build", ".venv", "venv"}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", "build", ".venv", "venv", "_inbox"}
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
 
@@ -627,6 +628,91 @@ def state_summary(p):
     return "\n".join(lines)
 
 
+CODE_EXT = (".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".gd", ".cs", ".lua", ".c", ".cpp", ".h", ".rs", ".go", ".java", ".kt", ".html")
+DUP_STOP = set("""a an the and or but for with without into onto from that this these those when then than so such it its is are be
+was were will would should could can may might must have has had do does did not no yes all any each every some more most less very
+just only also too add adds added make makes made use using used give gives show shows shown see seen let lets get gets set sets put
+new old one two three four five game games player players screen screens main sure ensure verify confirm check test tests testing
+works work working like e.g eg i.e ie etc way ways thing things item items there their them they you your his her him he she
+simple simply brief briefly small little good better nice cool clear clearly always still once start starting started end ends
+after before while during until upon over under about above below between instead which what where who how why
+each gives give giving short quick quickly long brief element feature option able enable enabled disable disabled always player's""".split())
+DUP_SYN = {"3-2-1-go": "countdown", "3-2-1": "countdown", "321": "countdown"}
+
+
+def _dup_words(text):
+    t = text.lower()
+    words = set()
+    for k, v in DUP_SYN.items():
+        if k in t:
+            words.add(v)
+    for w in re.findall(r"[a-z][a-z0-9_]{2,}", t):
+        if w not in DUP_STOP:
+            words.add(w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w)
+    return words
+
+
+def dupcheck(p, parts):
+    """Cheap local check (no model call): does a new item look like something the project already has?
+    Compares it with finished TODO items and searches the project's code for its key words."""
+    _raw, lines, _nl = control.read_todo(p.path)
+    done = [it["text"] for it in control.parse_items(lines) if it["done"]]
+    code = []
+    for root, dirs, files in os.walk(p.path):
+        dirs[:] = [d for d in dirs if d not in ("build", "dist", "__pycache__", ".git", "assets", "node_modules", "_scratch", "_inbox", ".venv", "venv")]
+        for f in files:
+            if f.endswith(CODE_EXT) and not re.search(r"(_test|\.test|\.spec)\.\w+$", f) and not f.startswith("test_"):
+                fp = os.path.join(root, f)
+                try:
+                    with open(fp, encoding="utf-8", errors="replace") as fh:
+                        for n, l in enumerate(fh, 1):
+                            code.append((os.path.relpath(fp, p.path), n, l.lower()))
+                except OSError:
+                    pass
+        if len(code) > 60000:
+            break
+    out = []
+    for part in parts or []:
+        kw = _dup_words(part)
+        if not kw:
+            continue
+        reasons = []
+        best = None
+        for d in done:
+            dw = _dup_words(d)
+            shared = kw & dw
+            score = len(shared) / max(1, len(kw))
+            shared = {w for w in shared if len(w) >= 4}
+            if len(shared) >= 2 and score >= 0.5 and (best is None or score > best[0]):
+                best = (score, d, shared)
+        if best:
+            reasons.append("Looks like a finished item: \u201c%s\u201d" % (best[1][:110] + ("\u2026" if len(best[1]) > 110 else "")))
+        # code: two of its rarer key words on the same or nearby lines (a comment, a string or a function about it)
+        rare = {}
+        for w in kw:
+            if len(w) < 3:
+                continue
+            pat = re.compile(r"\b" + re.escape(w))
+            found = [i for i, (_f, _n, l) in enumerate(code) if pat.search(l)]
+            if 0 < len(found) <= 25:
+                rare[w] = set(found)
+        spot = None
+        ws = sorted(rare)
+        for i1, w1 in enumerate(ws):
+            for w2 in ws[i1 + 1:]:
+                for i in rare[w1]:
+                    if any(j in rare[w2] for j in range(i - 2, i + 3)):
+                        if spot is None or len(w1) + len(w2) > len(spot[0]) + len(spot[1]):
+                            spot = (w1, w2, i)
+                        break
+        if spot:
+            f, n, _l = code[spot[2]]
+            reasons.append("Already in the code: \u2018%s\u2019 and \u2018%s\u2019 together at %s:%d" % (spot[0], spot[1], f, n))
+        if reasons:
+            out.append({"part": part, "reasons": reasons})
+    return out
+
+
 def chat_messages(p, message, history):
     u, a = settings.user_name(), settings.assistant_name()
     sysmsg = ("You are %s, a local AI coder running on this PC. An automatic TODO loop gives you one item at a time from "
@@ -758,6 +844,8 @@ class H(BaseHTTPRequestHandler):
                                        "last_task": (read_text(os.path.join(d, "last-task.txt"), 400000) or "")[-12000:]})
             if u.path == "/api/steer":
                 return self.send(200, steer_view())
+            if u.path == "/api/inbox":
+                return self.send(200, inbox.listing(p.path))
             if u.path == "/api/voice":
                 pd = os.path.join(settings.DATA, "voice-models", "piper")
                 try:
@@ -786,7 +874,8 @@ class H(BaseHTTPRequestHandler):
                     files += [os.path.relpath(os.path.join(r, f), d) for f in fs]
                 return self.send(200, {"patch": patch, "files": files})
             if u.path == "/api/version":
-                return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html")))})
+                return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html"))),
+                                       "user": (CFG.get("user_name") or "").strip()})
             if u.path == "/api/play":
                 return self.send(200, play.options(p.path, CFG))
             if u.path.startswith("/play/"):
@@ -928,7 +1017,28 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": ok, "msg": msg, **setup_wizard.view()})
         if u.path == "/api/chatstream":
             b = json.loads(raw or b"{}")
+            if b.get("attach_batch"):
+                pr = proj()
+                content, _ = inbox.message_parts(pr.path, b["attach_batch"], b.get("message", ""))
+
+                def with_files(p_, message, history):
+                    msgs = chat_messages(p_, message, history)
+                    msgs[0]["content"] += ("\n\n%s attached files for you to look at (pictures you can see, text you can read). "
+                                           "Look at them carefully and answer what they ask about them. For this answer you may use up to "
+                                           "8 sentences, still plain spoken words. You cannot change the project from this chat: if they want "
+                                           "them used, suggest pressing 'Make TODO tasks' or 'Copy into the project' under your answer."
+                                           % settings.user_name().capitalize())
+                    msgs[-1]["content"] = content
+                    return msgs
+                return extras.chat_stream(self, pr, b.get("message", ""), b.get("history"), with_files, max_tokens=700)
             return extras.chat_stream(self, proj(), b.get("message", ""), b.get("history"), chat_messages)
+        if u.path == "/api/inbox/upload":
+            q = dict(urllib.parse.parse_qsl(u.query))
+            try:
+                rel, msg = inbox.save(proj().path, q.get("batch", ""), q.get("path", ""), raw)
+            except OSError as e:
+                rel, msg = None, str(e)
+            return self.send(200, {"ok": bool(rel), "rel": rel, "msg": msg})
         if u.path == "/api/stt":
             try:
                 out, _ = voice_call("/stt", raw, self.headers.get("Content-Type") or "application/octet-stream")
@@ -988,6 +1098,20 @@ class H(BaseHTTPRequestHandler):
                 ok, msg = control.restart_loop(p.path, body.get("clear_blocked", False), mode=body.get("mode"),
                                                  start_from=body.get("start_from"), split=body.get("split"))
                 return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/dupcheck":
+            try:
+                return self.send(200, {"ok": True, "dupes": dupcheck(p, body.get("parts") or [body.get("text", "")])})
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"ok": False, "dupes": [], "msg": str(e)})
+        if u.path == "/api/inbox/copy":
+            loop = control.procs()["loop"]
+            if loop and os.path.normcase(loop["project"]) == os.path.normcase(p.path):
+                return self.send(200, {"ok": False, "msg": "Qwen is working on this project right now, and new files could get mixed into its try. "
+                                                          "Stop the loop first, or press Make TODO tasks so Qwen copies them itself."})
+            ok, msg = inbox.copy_into(p.path, body.get("batch", ""), body.get("dest", ""))
+            if ok:
+                control.note("Inbox: " + msg)
+            return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/comfy":
             if not extras.is_local(self):
                 return self.send(403, {"ok": False, "msg": "ComfyUI is only started and stopped from the PC itself."})
@@ -1053,7 +1177,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if u.path == "/api/open":
             target = {"project": p.path, "dashboard": settings.ROOT, "snapshots": SNAP_ROOT,
-                      "lessons": settings.LESSONS_DIR, "rejected": settings.REJECTED_ROOT}.get(body.get("what"))
+                      "lessons": settings.LESSONS_DIR, "rejected": settings.REJECTED_ROOT,
+                      "inbox": inbox.root(p.path)}.get(body.get("what"))
+            if body.get("what") == "inbox":
+                os.makedirs(target, exist_ok=True)
             if target and os.path.isdir(target):
                 os.startfile(target)
             return self.send(200, {"ok": bool(target)})

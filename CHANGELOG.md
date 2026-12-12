@@ -4,6 +4,24 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.1.0] - 2026-12-12
+
+- New face: Qwen is a rounded robot head with a glowing visor. The eyes and mouth change colour and expression with
+  what it is doing (coding, thinking, checking, learning, passed, failed, talking, resting), it blinks, follows the
+  mouse, and its mouth moves with the offline voice. The browser tab title shows its state and the TODO progress.
+- Drag and drop in Talk: drop images, files or whole folders into the chat, use the 📎 / 📁 buttons, or paste a
+  screenshot with Ctrl+V. They are saved in the project's `_inbox` folder (kept out of git) and sent to the model
+  with your message: images go to Qwen vision, text and code are read in. Under the answer you can turn the request
+  into TODO tasks or copy the files into the project.
+- Duplicate check: a new TODO item that looks like a finished item, or like code that is already there, gets a
+  warning before it is added (a quick local check, no model call).
+- "Needs you": when an item does not fit the project (it assumes something the project does not have), the model
+  writes a `> Needs you: why | Try: ... | Try: ...` note instead of building it, and the loop stops. The TODO tab shows
+  the suggestions with "Use this" / "Keep it as is" buttons.
+- The loop also stops a try that goes round in circles (the same action again and again with no edit in between),
+  and commit messages no longer break on double quotes.
+- Optional `user_name` in config.json: the voice and the chat use your name.
+
 ## [1.0.0] - 2026-12-12
 
 First public release.

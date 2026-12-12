@@ -194,10 +194,10 @@ def check_events(p):
 
 
 # ------------------------------------------------------------------ 9. streaming chat
-def chat_stream(handler, p, message, history, chat_messages):
+def chat_stream(handler, p, message, history, chat_messages, max_tokens=300):
     import urllib.request
     msgs = chat_messages(p, message, history)
-    req = backend.chat_request(msgs, 300, 0.7, stream=True)
+    req = backend.chat_request(msgs, max_tokens, 0.7, stream=True)
     t0, n, thinking = time.time(), 0, False
     handler.send_response(200)
     handler.send_header("Content-Type", "text/plain; charset=utf-8")

@@ -7,6 +7,8 @@
 #     (TODO.md is kept), new files are MOVED to data\rejected\<time> (never deleted), with a patch of the try.
 #   - Fresh retries: a failed try's retry is a new task that gets a short "what went wrong" note.
 #   - A try is stopped when the same action repeats several times in a row.
+#   - Needs you: an item that does not fit the project gets a '> Needs you: why | Try: ... | Try: ...' note and the loop
+#     stops, so you can pick a better wording in the dashboard.
 #   - Verify, don't rebuild: planning first searches the code; a feature that already exists is checked and ticked
 #     off ('Already done') instead of being built again.
 #   - Lessons: after a failed or slow item the model writes a lesson to data\lessons\lessons.md.
@@ -117,7 +119,7 @@ function Save-Success([string]$Item) {
   $changed = @(Invoke-Git status --porcelain | Where-Object { $_ -notmatch '\sTODO\.md$' })
   if ($changed.Count -eq 0) { Write-Log '  note: only TODO.md changed in this item (no code changes)' }
   Invoke-Git add -A | Out-Null
-  Invoke-Git commit -q -m ("Done: " + (Get-ShortText $Item 120)) | Out-Null
+  Invoke-Git commit -q -m (("Done: " + (Get-ShortText $Item 120)) -replace '"', '') | Out-Null
   $hash = (Invoke-Git rev-parse --short HEAD | Select-Object -First 1)
   Write-Log "  git: committed $hash ($($changed.Count) file(s) besides TODO.md)"
 }
@@ -156,6 +158,7 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
   $script:taskLines = New-Object System.Collections.Generic.List[string]
   $script:repeatStopped = $false
   $lastAction = $null; $same = 0
+  $seen = @{}   # actions since the last edit: catches loops that cycle through several commands
   $extra = @()
   if ($clineDataDir) { $extra = @('--data-dir', $(if ($Media -and $mediaDataDir) { $mediaDataDir } else { $clineDataDir })) }
   $ErrorActionPreference = 'Continue'
@@ -164,11 +167,20 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
       $s = "$_"; Write-Host $s; Add-LogLine $s; $script:taskLines.Add($s)
       if ($WatchRepeats -and -not $script:repeatStopped) {
         $plain = $s -replace '\x1b\[[0-9;]*m', ''
-        if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0 }   # an edit in between means it is not stuck
+        if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{} }   # an edit in between means it is not stuck
         elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
           $action = $plain.Trim()
           # Cline cuts long arguments off with '...', so different commands can print the same line. Only count those
           # when they are waits/polls (Start-Sleep), the classic stuck pattern; full lines always count.
+          # Cycle guard: the same line seen again and again since the last edit (even with other commands in between)
+          # means it is going round in circles. Cut-off '...' lines can hide different commands, so they need more repeats.
+          $seen[$action] = 1 + [int]$seen[$action]
+          $cycleLimit = if ($action.EndsWith('...')) { 5 } else { 4 }
+          if ($seen[$action] -ge $cycleLimit) {
+            $script:repeatStopped = $true
+            Write-Log "  STOPPING this try: it keeps going in circles; this action ran $($seen[$action]) times with no edit in between: $(Get-ShortText $action 120)"
+            Stop-ClineTask; return
+          }
           if ($action.EndsWith('...') -and $action -notmatch 'Start-Sleep|sleep ') { $lastAction = $null; $same = 0; return }
           if ($action -eq $lastAction) { $same++ } else { $lastAction = $action; $same = 1 }
           if ($same -ge $RepeatLimit) {
@@ -181,6 +193,34 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
     }
   $script:taskExit = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
+}
+
+# "Needs you" notes: the model found the item does not fit the project (it assumes something that is not there).
+# Format (one line under the item): "  > Needs you: <why> | Try: <suggestion 1> | Try: <suggestion 2>"
+function Get-NeedsNote([string]$Item) {
+  $lines = @(Get-Content $todo -Encoding utf8)
+  $key = $Item.Substring(0, [math]::Min(50, $Item.Length))
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].StartsWith('- [ ] ' + $key)) {
+      for ($j = $i + 1; $j -lt $lines.Count -and $lines[$j] -match '^\s+\S'; $j++) {
+        if ($lines[$j] -match '^\s*> Needs you:\s*(.*)$') { return $Matches[1] }
+      }
+      return $null
+    }
+  }
+  return $null
+}
+function Add-NeedsNote([string]$Item, [string]$Text) {
+  $lines = [System.Collections.Generic.List[string]](Get-Content $todo -Encoding utf8)
+  $key = $Item.Substring(0, [math]::Min(50, $Item.Length))
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].StartsWith('- [ ] ' + $key)) {
+      $lines.Insert($i + 1, "  > Needs you: $Text")
+      [System.IO.File]::WriteAllLines($todo, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+      return $true
+    }
+  }
+  return $false
 }
 
 # ------------------------------------------------------------------ learning
@@ -317,6 +357,8 @@ try {
     if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
     $item = Get-NextItem
     if (-not $item) { Write-Log 'All TODO items are checked. Done.'; break }
+    $needs = Get-NeedsNote $item
+    if ($needs) { Write-Log "STOPPED: Qwen needs you on this item: $(Get-ShortText $needs 220)"; break }
 
     if ($item -eq $lastItem) { $attempts++ } else { $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force } }
     if ($attempts -gt $MaxAttempts) {
@@ -363,6 +405,7 @@ try {
       $pprompt = "PLANNING ONLY. Open TODO.md in this folder; the first unchecked item is: $itemText ### " +
         'FIRST check whether the project ALREADY HAS this feature: search the code for it (one Select-String with a few key words) and read the matching lines. ' +
         "If it is already there, write .plan.md with the FIRST line exactly 'ALREADY DONE: <file:line where it is> - <one sentence>' and then ONE step: how to confirm it works with an existing test$(if ($RunCheck) { " or the project check ($checkCmd)" }) or by reading the code. Do not plan to rebuild it or write a new test for it. " +
+        "If the item does not fit this project because it assumes something the project does not have, do NOT plan it: write .plan.md with ONE line exactly 'NEEDS YOU: <why it does not fit, one sentence> | Try: <a reworded item that fits the project> | Try: <a second option>' and nothing else. " +
         'Otherwise read only the files you need to understand it. Then write the file .plan.md in this folder: 2 to 5 numbered steps. ' +
         "Each step names the file(s) to change and what to change, and ends with 'Done when:' plus one concrete check (a command and the output that proves it). " +
         $(if ($RunCheck) { "The last step is always: run the project check ($checkCmd) and it passes. " } else { 'The last step is always a concrete test that shows the item works. ' }) +
@@ -371,6 +414,15 @@ try {
       Write-Log '  planning...'
       Invoke-ClineTask -Cwd $Project -Prompt $pprompt -Timeout $PlanTimeout -WatchRepeats $true
       if (Test-Path $planFile) { Write-Log "  plan written ($((Get-Content $planFile).Count) lines)" } else { Write-Log '  no plan was written; continuing without one' }
+      $planHead = if (Test-Path $planFile) { (Get-Content $planFile -Encoding utf8 | Where-Object { $_.Trim() } | Select-Object -First 1) } else { '' }
+      if ($planHead -match '^\s*NEEDS YOU:\s*(.+)$') {
+        $needText = $Matches[1].Trim()
+        if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\sTODO\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'planning' } }
+        [void](Add-NeedsNote $item $needText)
+        if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Needs the user: item does not fit the project' | Out-Null }
+        Write-Log "STOPPED: Qwen needs you on this item: $(Get-ShortText $needText 220)"
+        break
+      }
       if ($UseGit) {
         $stray = @(Invoke-Git status --porcelain | Where-Object { $_ })
         if ($stray.Count -gt 0) { Write-Log '  planning changed files it should not have; undoing that'; Undo-FailedTry 'planning' }
@@ -392,7 +444,8 @@ try {
       'Never delete or fully rewrite an existing source file: change it with small targeted edits. ' +
       'Keep tool output short (pipe commands through Select-Object -First 40) and never read .pyc, binary or large generated files. ' +
       "When the item works$(if ($RunCheck) { ' and the check passes' }), change its '- [ ]' to '- [x]' in TODO.md, then end the task right away with a one-line summary. Do not start the next item. " +
-      "If you cannot finish it, leave it unchecked and add one short line under it starting with '  > Blocked:' saying why."
+      "If you cannot finish it, leave it unchecked and add one short line under it starting with '  > Blocked:' saying why. " +
+      "If you find the item does not fit this project (it assumes something the project does not have), stop early: do not build it, leave it unchecked and add ONE line under it: '  > Needs you: <why, one sentence> | Try: <a reworded item that fits> | Try: <a second option>', then end the task."
 
     if ($media) { $prompt += ' ### You have ComfyUI tools (the comfy MCP server): call server_info first, start from a template (search_templates, fetch_template) and save results into this project with fetch_outputs. Media generation can take minutes: submit, then wait on the job.' }
     if ($serverVision) { $prompt += ' You can look at images and screenshots you save in this folder to check visual results.' }
@@ -434,6 +487,11 @@ try {
       if ($UseGit) { Save-Success $item }
       if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
       if ($Learn -and $mins -ge $SlowMinutes) { Invoke-Reflection -Item $item -Lines $workLines -Failed $false -Minutes $mins -Why '' }
+    } elseif ($needs = Get-NeedsNote $item) {
+      Write-Log "  Qwen says this item does not fit the project and suggested other wording (after $mins min)"
+      if ($UseGit) { Undo-FailedTry ("try$attempts"); Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Needs the user: item does not fit the project' | Out-Null }
+      Write-Log "STOPPED: Qwen needs you on this item: $(Get-ShortText $needs 220)"
+      break
     } else {
       Write-Log "  FAILED after $mins min: $why"
       if ($Learn) { Invoke-Reflection -Item $item -Lines $workLines -Failed $true -Minutes $mins -Why $why }

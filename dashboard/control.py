@@ -590,6 +590,11 @@ def edit_todo(project, op, body):
             return False, "Empty text."
         it = items[k]
         new[it["start"]] = "- [%s] %s" % ("x" if it["done"] else " ", text)
+    elif op == "resolve_needs":
+        # The user answered a "> Needs you:" note: use a suggested wording (or keep the text) and drop the note.
+        it = items[k]
+        keep = [l for l in lines[it["start"] + 1:it["end"]] if not re.match(r"\s*> Needs you:", l)]
+        new[it["start"]:it["end"]] = ["- [%s] %s" % ("x" if it["done"] else " ", text or it["text"])] + keep
     elif op == "toggle":
         it = items[k]
         new[it["start"]] = "- [%s] %s" % (" " if it["done"] else "x", it["text"])
