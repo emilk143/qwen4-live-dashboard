@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.8.2] - unreleased
+## [1.8.2] - 2026-12-12
 
 - Play finds games whose start file is inside a package (<package>/main.py, __main__.py or game.py that uses pygame)
   and runs them as `python -m package.main`, so their `from package import ...` lines work.
