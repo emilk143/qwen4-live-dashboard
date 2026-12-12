@@ -4,6 +4,15 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.5.0] - 2026-12-12
+
+- Progress tab: a picture of the project after every item that passes, rendered in the background from exactly the
+  committed version (so it never disturbs the work in progress). A timeline you can click or play through, a
+  before/after slider to compare any two pictures, a timelapse button that makes an MP4 and a GIF (needs FFmpeg),
+  and a "Take a picture now" button. Automatic pictures follow snapshot.enabled in config.json (off by default,
+  because it runs the project to draw it). The start file is detected (main.py, game.py, run.py, app.py, or a
+  package's main.py that uses pygame), or set it per project with snapshot.entries. Pictures live in data/progress.
+
 ## [1.4.0] - 2026-12-12
 
 - TODO status boxes: green ✓ done, a blue spinning box on a highlighted row for the item being worked on now, red ✕ not

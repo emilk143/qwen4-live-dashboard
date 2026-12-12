@@ -111,6 +111,23 @@ button:disabled{opacity:.5;cursor:default}
 .stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:3/2;max-height:78vh;margin:0 auto}
 .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);text-align:center;padding:20px}
+.pgStage{background:#0b0e16;border-radius:10px;padding:10px}
+.cmp{position:relative;max-width:960px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:8px;overflow:hidden;user-select:none}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cmpTop{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 0 0 50%)}
+.cmpBar{position:absolute;top:0;bottom:0;left:50%;width:3px;background:#5ee7ff;cursor:ew-resize;display:none;transform:translateX(-1px)}
+.cmpBar span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#5ee7ff;color:#04121a;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-weight:800}
+.cmpLab{position:absolute;top:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:6px;display:none;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmpLab.l{left:8px}.cmpLab.r{right:8px}
+.cmp.on .cmpBar,.cmp.on .cmpLab{display:block}
+.cmp:not(.on) .cmpTop{display:none}
+.cmp.on{cursor:ew-resize}
+.pgTimeline{display:flex;gap:8px;overflow-x:auto;padding:10px 2px}
+.pgT{flex:0 0 150px;background:var(--panel2);border:2px solid transparent;border-radius:8px;padding:4px;cursor:pointer;position:relative}
+.pgT img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:5px;display:block;background:#000}
+.pgT .n{font-size:11px;color:var(--mut)}.pgT .it{font-size:11px;line-height:1.25;max-height:2.5em;overflow:hidden}
+.pgT.sel{border-color:#5ee7ff}.pgT.selA{border-color:#ffbe3c}
+.pgT .x{position:absolute;top:2px;right:2px;display:none;padding:0 5px}.pgT:hover .x{display:block}
 .sbox{flex:0 0 22px;width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;line-height:1;border:2px solid;box-sizing:border-box;margin-top:1px;user-select:none}
 .talkTodo li span.sbox,.todoed li span.sbox{flex:0 0 22px;min-width:22px}
 .sbox.done{background:#1f9d55;border-color:#2fd07a;color:#fff}
@@ -243,7 +260,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 <header>
   <span id="miniFaceWrap" title="Qwen"></span><h1>Qwen Live</h1><span class="small" id="verTag" title="Qwen Live version"></span><a id="updBadge" class="pill" href="#" style="display:none;color:#e7b04a;text-decoration:none" title="A newer version is out">⬆ Update</a>
   <select id="proj" title="Project"></select>
-  <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
+  <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="progress">Progress</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
   <span class="pill" id="loopPill"><span class="dot"></span>Loop</span>
   <span class="pill" id="qwenPill"><span class="dot"></span>Qwen</span>
   <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
@@ -422,6 +439,27 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div id="suExtras"></div>
   </div>
 </section>
+<section class="view ctl" id="v-progress" style="grid-template-columns:1fr">
+  <div class="card">
+    <h2>How it's looking <span class="small" id="pgInfo"></span><span class="spacer"></span>
+      <button id="pgSnap" title="Take a picture of the last saved version now">📸 Take a picture now</button>
+      <button id="pgLapse" title="Turn all the pictures into a short video and GIF">🎞 Make timelapse</button></h2>
+    <div class="pgStage">
+      <div class="cmp" id="pgCmp">
+        <img id="pgA" alt=""><div class="cmpTop" id="pgTop"><img id="pgB" alt=""></div>
+        <div class="cmpBar" id="pgBar"><span>⇔</span></div>
+        <div class="cmpLab l" id="pgLabA"></div><div class="cmpLab r" id="pgLabB"></div>
+      </div>
+      <div class="small" id="pgCap" style="margin-top:6px"></div>
+      <div class="btns" style="margin-top:6px"><label class="small"><input type="checkbox" id="pgCompare"> Before/after: drag the slider to compare</label>
+        <span class="small" id="pgHow"></span><span class="spacer"></span><button id="pgPlay" title="Step through every picture">▶ Play through</button></div>
+    </div>
+    <div class="pgTimeline" id="pgTimeline"></div>
+    <div id="pgLapseOut" class="small"></div>
+    <div class="small" style="margin-top:6px">With snapshot.enabled on in config.json, a picture is taken automatically after every item Qwen passes. It is taken of exactly the saved version, in the background, so it never gets in its way. Click a picture to see it big; with Before/after on, the first click picks "before" and the next picks "after".</div>
+  </div>
+</section>
+
 <section class="view ctl" id="v-play" style="grid-template-columns:1fr">
   <div class="card">
     <h2>Play what Qwen is making <span class="small" id="playProj"></span><span class="spacer"></span><button id="playReload">Refresh</button></h2>
@@ -933,12 +971,98 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + VIEW));
   if (VIEW === 'talk') loadSteer();
   if (VIEW === 'play') loadPlay();
+  if (VIEW === 'progress') { loadProgress.scrolled = 0; loadProgress(); }
   if (VIEW === 'talk') { loadTalkTodo(); wFeedKey = ''; wCodeKey = ''; renderWatch(); renderWatchPics(); pollWatchCode(); }
   if (VIEW === 'history') { renderHist(); pollMetrics(); }
   if (VIEW === 'control') { loadLan(); loadGithub(); }
   if (VIEW === 'todo') loadTodo(); if (VIEW === 'projects') loadProjects(); if (VIEW === 'lessons') loadLessons();
 });
 
+// ---- Progress: a picture after every passing item, timeline, before/after slider, timelapse
+let PG = null, pgSel = -1, pgA = -1, pgPlayT = null;
+const pgUrl = e => fileUrl(e.path, e.t);
+const pgWhen = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+async function loadProgress() {
+  try { PG = await get('/api/progress'); } catch (e) { return; }
+  const n = PG.items.length;
+  $('#pgInfo').textContent = n ? `· ${S.name} · ${n} picture${n > 1 ? 's' : ''} · ${pgWhen(PG.items[0].t)} → ${pgWhen(PG.items[n - 1].t)}` : `· ${S.name}`;
+  $('#pgSnap').disabled = PG.rendering || !PG.entry; $('#pgSnap').textContent = PG.rendering ? '📸 Taking a picture…' : '📸 Take a picture now';
+  $('#pgLapse').disabled = n < 2 || PG.job.running || !PG.ffmpeg; $('#pgLapse').textContent = PG.job.running ? '🎞 Making…' : '🎞 Make timelapse';
+  if (!n) {
+    $('#pgTimeline').innerHTML = `<div class="small">No pictures yet. ${PG.entry ? (PG.auto ? 'One is taken after the next item Qwen passes, or press 📸 Take a picture now.' : 'Press 📸 Take a picture now. To take one automatically after every passing item, set snapshot.enabled to true in config.json (it runs the project to draw it).') : 'The dashboard could not find how to start this project (no main.py). Set snapshot.entries in config.json.'}</div>`;
+    $('#pgA').removeAttribute('src'); $('#pgCap').textContent = ''; $('#pgLapseOut').innerHTML = ''; return;
+  }
+  if (pgSel < 0 || pgSel >= n) pgSel = n - 1;
+  const cmpOn = $('#pgCompare').checked;
+  $('#pgTimeline').innerHTML = PG.items.map((e, i) => `<div class="pgT ${i === pgSel ? 'sel' : ''} ${cmpOn && i === pgA ? 'selA' : ''}" data-i="${i}" title="${esc(e.item)}">
+    <img loading="lazy" src="${pgUrl(e)}"><div class="n">#${i + 1} · ${pgWhen(e.t)}</div><div class="it">${esc(e.item || '(no item name)')}</div>
+    <button class="x" data-del="${esc(e.id)}" title="Remove this picture from the timeline">✕</button></div>`).join('');
+  pgShow();
+  const sel = $('#pgTimeline .pgT.sel'); if (sel && !loadProgress.scrolled) { loadProgress.scrolled = 1; sel.scrollIntoView({inline: 'center', block: 'nearest'}); }
+  const tl = PG.timelapse, jt = PG.job.t || 1;
+  $('#pgLapseOut').innerHTML = (PG.job.msg && (PG.job.running || Date.now() / 1000 - (PG.job.t || 0) < 600) ? esc(PG.job.msg) + ' ' : '') +
+    (tl.mp4 ? `<div style="margin-top:6px"><video controls loop style="max-width:480px;width:100%;border-radius:8px" src="${fileUrl(tl.mp4, jt)}"></video><br>
+      <a href="${fileUrl(tl.mp4, jt)}" download="timelapse.mp4">Download video</a>${tl.gif ? ` · <a href="${fileUrl(tl.gif, jt)}" download="timelapse.gif">Download GIF</a>` : ''}</div>` : '');
+}
+function pgShow() {
+  const it = PG.items, cmp = $('#pgCompare').checked && pgA >= 0 && pgA !== pgSel;
+  const b = it[pgSel]; if (!b) return;
+  if (cmp) {
+    const ia = Math.min(pgA, pgSel), iz = Math.max(pgA, pgSel), a = it[ia], z = it[iz];
+    $('#pgA').src = pgUrl(a); $('#pgB').src = pgUrl(z);
+    $('#pgLabA').textContent = `Before: #${ia + 1} ${a.item}`; $('#pgLabB').textContent = `After: #${iz + 1} ${z.item}`;
+    $('#pgCap').textContent = `Comparing #${ia + 1} (${pgWhen(a.t)}) with #${iz + 1} (${pgWhen(z.t)}). Drag across the picture.`;
+  } else {
+    $('#pgA').src = pgUrl(b);
+    $('#pgCap').innerHTML = `<b>#${pgSel + 1} of ${it.length}</b> · ${pgWhen(b.t)} ${b.head ? '· version ' + esc(b.head) : ''} · ${esc(b.item || '')}`;
+  }
+  $('#pgCmp').classList.toggle('on', cmp);
+  $('#pgHow').textContent = $('#pgCompare').checked && !cmp ? (pgA < 0 ? 'Click the "before" picture below.' : 'Now click the "after" picture.') : '';
+}
+function pgSlide(x) {
+  const r = $('#pgCmp').getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left) / (r.width || 1)));
+  $('#pgTop').style.clipPath = `inset(0 0 0 ${f * 100}%)`; $('#pgBar').style.left = f * 100 + '%';
+}
+$('#pgCmp').addEventListener('pointerdown', e => {
+  if (!$('#pgCmp').classList.contains('on')) return;
+  pgSlide(e.clientX);
+  const mv = ev => pgSlide(ev.clientX), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+let pgPickA = true;
+$('#pgTimeline').addEventListener('click', async e => {
+  if (e.target.dataset.del) {
+    e.stopPropagation();
+    if (!confirm('Remove this picture from the timeline? (The project itself is not changed.)')) return;
+    await post('/api/progress', {action: 'remove', id: e.target.dataset.del}); return loadProgress();
+  }
+  const t = e.target.closest('.pgT'); if (!t) return;
+  const i = +t.dataset.i;
+  if ($('#pgCompare').checked) { if (pgPickA) { pgA = i; pgSel = i; } else pgSel = i; pgPickA = !pgPickA; }
+  else pgSel = i;
+  loadProgress();
+});
+$('#pgCompare').onchange = () => {
+  const n = PG ? PG.items.length : 0;
+  if ($('#pgCompare').checked && n >= 2) { pgA = 0; pgSel = n - 1; pgPickA = true; } else pgA = -1;
+  loadProgress().then(() => { const r = $('#pgCmp').getBoundingClientRect(); pgSlide(r.left + r.width / 2); });
+};
+$('#pgSnap').onclick = async () => { const r = await post('/api/progress', {action: 'snap'}); toast(r.msg, 7000); loadProgress(); setTimeout(loadProgress, 20000); setTimeout(loadProgress, 45000); };
+$('#pgLapse').onclick = async () => {
+  const r = await post('/api/progress', {action: 'timelapse'}); toast(r.msg, 7000);
+  const iv = setInterval(async () => { await loadProgress(); if (!PG.job.running) clearInterval(iv); }, 3000);
+};
+$('#pgPlay').onclick = () => {
+  if (pgPlayT) { clearInterval(pgPlayT); pgPlayT = null; $('#pgPlay').textContent = '▶ Play through'; return; }
+  if (!PG || PG.items.length < 2) return;
+  $('#pgCompare').checked = false; pgA = -1; pgSel = 0; pgShow(); $('#pgPlay').textContent = '⏸ Stop';
+  pgPlayT = setInterval(() => {
+    pgSel++;
+    if (pgSel >= PG.items.length) { clearInterval(pgPlayT); pgPlayT = null; pgSel = PG.items.length - 1; $('#pgPlay').textContent = '▶ Play through'; }
+    pgShow(); document.querySelectorAll('#pgTimeline .pgT').forEach((x, k) => x.classList.toggle('sel', k === pgSel));
+  }, 900);
+};
+setInterval(() => { if (VIEW === 'progress' && !pgPlayT) loadProgress(); }, 30000);
 // ---- GitHub (optional): connect an account, link/clone a repo, push passing work to a branch or a pull request
 let GH = null, GH_REPOS = null;
 async function loadGithub() {

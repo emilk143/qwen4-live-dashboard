@@ -18,6 +18,8 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
   vision, ComfyUI with music, sound and video models) each say whether your PC can run them.
 - **TODO list**: add, edit, reorder and split items; "Ask Qwen" breaks a big request into small, testable items.
 - **Talk**: chat with the model about what it is doing, by text or voice; redirect it mid-task.
+- **Progress tab**: a picture after every passing item, a timeline to play through, a before/after slider and a
+  timelapse video/GIF.
 - **GitHub (optional)**: connect your account, link or clone a repository, and push the model's passing work to a
   branch or a pull request. Off by default.
 - **Drop files into Talk**: drag in images, files or folders (or paste a screenshot) and ask about them; turn them into
@@ -173,6 +175,16 @@ between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the 
 
 The loop uses its own Cline settings folder (`data/cline-data`) pointed at your server, so your normal Cline setup in
 VS Code is left alone. Set `loop.cline_data_dir` to `"user"` to use your own Cline settings (and MCP servers) instead.
+
+## Progress pictures
+
+With `snapshot.enabled` set to `true`, the dashboard renders the project after every item that passes (from exactly
+that commit, in the background) and adds the picture to the **Progress** tab. Compare any two with the before/after
+slider, play through them, or make a timelapse (needs FFmpeg). It finds the start file itself (`main.py`, `game.py`,
+`run.py`, `app.py`, or a package's `main.py` that uses pygame); set `snapshot.entries` to `{"Project name": "path/to/start.py"}`
+if it can't.
+
+![Progress tab](docs/screenshots/progress.png)
 
 ## Configuration
 

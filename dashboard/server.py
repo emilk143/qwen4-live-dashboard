@@ -35,6 +35,7 @@ import setup_wizard  # noqa: E402
 import comfy  # noqa: E402
 import inbox  # noqa: E402
 import github  # noqa: E402
+import progress  # noqa: E402
 CFG = settings.CFG
 SNAP_ROOT = settings.SNAP_ROOT
 WORK_ROOT = settings.WORK_ROOT
@@ -407,7 +408,7 @@ def media(p):
 
 def allowed_roots(p):
     shots_f, art_f = media_folders(p)
-    roots = [p.path, SNAP_ROOT, settings.REJECTED_ROOT] + [f for f, _ in shots_f + art_f]
+    roots = [p.path, SNAP_ROOT, progress.ROOT, settings.REJECTED_ROOT] + [f for f, _ in shots_f + art_f]
     return [os.path.normcase(os.path.realpath(r)) for r in roots if r]
 
 
@@ -435,7 +436,57 @@ def copy_project(src, dst):
                 pass
 
 
-def run_snapshot(p, reason):
+def snap_entry(path):
+    """Which file starts the project: config snapshot.entries[project] or snapshot.entry, else the usual names,
+    else a <package>/main.py or __main__.py that uses pygame."""
+    sc = CFG.get("snapshot", {})
+    own = (sc.get("entries") or {}).get(os.path.basename(path)) or (sc.get("entries") or {}).get(path)
+    for c in [own, sc.get("entry"), "main.py", "game.py", "run.py", "app.py", "src/main.py"]:
+        if c and os.path.isfile(os.path.join(path, c)):
+            return c
+    try:
+        for d in sorted(os.scandir(path), key=lambda e: e.name):
+            if d.is_dir() and not d.name.startswith((".", "_")) and d.name not in SKIP_DIRS:
+                for f in ("main.py", "__main__.py", "game.py"):
+                    fp = os.path.join(d.path, f)
+                    if os.path.isfile(fp):
+                        with open(fp, encoding="utf-8", errors="replace") as fh:
+                            if "pygame" in fh.read(20000):
+                                return d.name + "/" + f
+    except OSError:
+        pass
+    return None
+
+
+def export_commit(src, head, dst):
+    """Puts exactly the committed files of <head> in dst (what passed, without Qwen's next edits)."""
+    import io
+    import tarfile
+    if os.path.isdir(dst):
+        shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(dst, exist_ok=True)
+    r = subprocess.run(["git", "-C", src, "archive", "--format=tar", head], capture_output=True, timeout=120,
+                       creationflags=NO_WINDOW if os.name == "nt" else 0)
+    if r.returncode != 0:
+        raise RuntimeError("git archive failed: " + r.stderr.decode("utf-8", "replace")[-200:])
+    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
+        try:
+            tf.extractall(dst, filter="data")
+        except TypeError:  # Python without extraction filters: only plain files and folders, no absolute or .. paths
+            safe = [m for m in tf.getmembers() if (m.isfile() or m.isdir()) and not m.name.startswith(("/", "\\")) and ".." not in m.name.split("/")]
+            tf.extractall(dst, members=safe)
+
+
+def commit_subject(path, head):
+    try:
+        r = subprocess.run(["git", "-C", path, "log", "-1", "--format=%s", head or "HEAD"], capture_output=True, timeout=20,
+                           creationflags=NO_WINDOW if os.name == "nt" else 0)
+        return r.stdout.decode("utf-8", "replace").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def run_snapshot(p, reason, item=None, head=None):
     sc = CFG.get("snapshot", {})
     with lock:
         if p.snap["running"]:
@@ -443,12 +494,15 @@ def run_snapshot(p, reason):
         p.snap["running"] = True
         p.snap["last_try"] = time.time()
     try:
-        entry = sc.get("entry", "main.py")
-        if not os.path.exists(os.path.join(p.path, entry)):
-            p.snap["error"] = "no %s in the project, so there is nothing to render" % entry
+        entry = snap_entry(p.path)
+        if not entry:
+            p.snap["error"] = "no main.py (or other start file) in the project, so there is nothing to render"
             return False
         work = os.path.join(WORK_ROOT, slug(p.path))
-        copy_project(p.path, work)
+        if head:
+            export_commit(p.path, head, work)
+        else:
+            copy_project(p.path, work)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         out = os.path.join(SNAP_ROOT, slug(p.path), stamp)
         os.makedirs(out, exist_ok=True)
@@ -467,8 +521,10 @@ def run_snapshot(p, reason):
         os.remove(plan)
         frames = sorted(f for f in os.listdir(out) if f.endswith(".png"))
         with open(os.path.join(out, "info.json"), "w", encoding="utf-8") as fh:
-            json.dump({"reason": reason, "head": p.worktree().get("head"), "code": code, "log": log[-3000:],
-                       "frames": frames}, fh)
+            json.dump({"reason": reason, "head": head or p.worktree().get("head"), "code": code, "log": log[-3000:],
+                       "frames": frames, "item": item}, fh)
+        if item is not None and frames:
+            progress.record(slug(p.path), stamp, [os.path.join(out, f) for f in frames], item, head or p.worktree().get("head"))
         p.snap.update(last=stamp, error=None if frames else "the game did not draw a frame (see log)", log=log[-3000:])
         # keep the last 40 renders
         base = os.path.join(SNAP_ROOT, slug(p.path))
@@ -498,6 +554,39 @@ def snapshots(p):
             res.append({"id": d, "reason": i.get("reason"), "head": i.get("head"), "code": i.get("code"),
                         "frames": [os.path.join(base, d, f) for f in i.get("frames", [])], "log": i.get("log", "")[-1500:]})
     return res
+
+
+def progress_watcher():
+    """After every commit the loop makes for a passing item ("Done: ..."), render that exact commit for the Progress tab."""
+    last = {}
+    while True:
+        time.sleep(15)
+        try:
+            if not CFG.get("snapshot", {}).get("enabled", False):
+                continue
+            loop = control.procs()["loop"]
+            paths = {os.path.normpath(CFG["project"])} | ({os.path.normpath(loop["project"])} if loop else set())
+            for path in paths:
+                p = proj(path)
+                if not os.path.isdir(os.path.join(path, ".git")):
+                    continue
+                r = subprocess.run(["git", "-C", path, "rev-parse", "--short", "HEAD"], capture_output=True, timeout=20,
+                                   creationflags=NO_WINDOW if os.name == "nt" else 0)
+                head = r.stdout.decode().strip()
+                if not head:
+                    continue
+                if path not in last:
+                    last[path] = head
+                    progress.backfill(slug(path), SNAP_ROOT, lambda h, _p=path: re.sub(r"^Done:\s*", "", commit_subject(_p, h)))
+                    continue
+                if head == last[path] or p.snap["running"]:
+                    continue
+                subj = commit_subject(path, head)
+                last[path] = head
+                if subj.startswith("Done:") or subj.startswith("Already done:"):
+                    run_snapshot(p, "passed item", item=re.sub(r"^(Already )?[Dd]one:\s*", "", subj), head=head)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def snapshot_watcher():
@@ -854,6 +943,16 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"ok": True, "repos": github.repos()})
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": str(e)})
+            if u.path == "/api/progress":
+                sl = slug(p.path)
+                d = os.path.join(progress.ROOT, sl)
+                items = progress.entries(sl)
+                for e in items:
+                    e["path"] = os.path.join(d, e["file"])
+                tl = {k: os.path.join(d, "timelapse." + k) for k in ("mp4", "gif") if os.path.exists(os.path.join(d, "timelapse." + k))}
+                return self.send(200, {"items": items, "job": progress.job(sl), "timelapse": tl,
+                                       "rendering": p.snap["running"], "entry": snap_entry(p.path), "ffmpeg": bool(progress.ffmpeg()),
+                                       "auto": bool(CFG.get("snapshot", {}).get("enabled", False))})
             if u.path == "/api/inbox":
                 return self.send(200, inbox.listing(p.path))
             if u.path == "/api/voice":
@@ -1173,6 +1272,25 @@ class H(BaseHTTPRequestHandler):
             if ok:
                 control.note("GitHub: " + msg)
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/progress":
+            a = body.get("action")
+            if a == "timelapse":
+                ok, msg = progress.timelapse(slug(p.path), float(body.get("secs", 0.8)))
+            elif a == "remove":
+                ok = progress.remove(slug(p.path), str(body.get("id", "")))
+                msg = "Removed from the timeline." if ok else "Not found."
+            elif a == "snap":
+                if p.snap["running"]:
+                    ok, msg = False, "A picture is already being taken."
+                else:
+                    head = p.worktree().get("head")
+                    item = "Picture taken by hand: " + re.sub(r"^(Already )?[Dd]one:\s*", "", commit_subject(p.path, head))
+                    threading.Thread(target=run_snapshot, args=(p, "asked from the Progress tab"), kwargs={"item": item, "head": head},
+                                     daemon=True).start()
+                    ok, msg = True, "Taking a picture of the last saved version… (about 15 seconds)"
+            else:
+                ok, msg = False, "unknown action"
+            return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/mode":
             ok, msg = control.request_mode(body.get("mode"), body.get("resume", False), p.path)
             return self.send(200, {"ok": ok, "msg": msg})
@@ -1317,6 +1435,7 @@ def main():
     os.makedirs(SNAP_ROOT, exist_ok=True)
     threading.Thread(target=log_watcher, daemon=True).start()
     threading.Thread(target=snapshot_watcher, daemon=True).start()
+    threading.Thread(target=progress_watcher, daemon=True).start()
     control.GET_PROJECT = proj
     threading.Thread(target=control.watcher, args=(proj, append_log), daemon=True).start()
     extras.init(CFG=CFG, proj=proj, llama_status=llama_status, control=control, slug=slug, H=H)
