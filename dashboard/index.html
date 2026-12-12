@@ -36,7 +36,7 @@ main{padding:14px 18px;display:grid;gap:14px;grid-template-columns:minmax(0,1.15
 .step.done{color:var(--ok);border-color:#2b5f45}
 .step.now{color:#fff;border-color:var(--acc);background:#1e2c45;animation:pulse 1.8s infinite}
 .step.fail{color:var(--bad);border-color:#6b2c2c}
-.progrid{display:grid;grid-template-columns:1.3fr 1fr;gap:22px}
+.progrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
 .plan{margin:8px 0 0;padding:0;list-style:none;font-size:13px}
 .plan li{padding:5px 8px;border-left:3px solid var(--line);margin:3px 0;background:var(--panel2);border-radius:0 6px 6px 0;color:var(--mut)}
 .plan li.touched{border-left-color:var(--edit);color:var(--text)}
@@ -363,6 +363,9 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 #todoList li.dragging{opacity:.4}
 #todoList li.dropB{box-shadow:inset 0 3px 0 #4d8dff}
 #todoList li.dropA{box-shadow:inset 0 -3px 0 #4d8dff}
+/* Live: stable layout (long text does not widen a column or make the page jump) */
+.progrid > div,.hero > div{min-width:0}
+#v-live .card{overflow-anchor:none}
 </style>
 </head>
 <body>

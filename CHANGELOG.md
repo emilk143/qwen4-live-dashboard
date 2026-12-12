@@ -21,6 +21,7 @@ Refine & Polish packs
   the top or bottom. Notes move with their item, and the item the loop is working on stays locked. While the loop runs,
   "top" means right after the current item.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
+- Fixed: long text on the Live tab could widen a column or make the page jump while it updated.
 - Fixed: plans that named files by their full path (including paths with spaces) or by a bare file name in a
   subfolder were rejected as "files do not exist".
 - Direct goal review: when goal mode reviews the project, the loop runs the project check and then makes ONE
