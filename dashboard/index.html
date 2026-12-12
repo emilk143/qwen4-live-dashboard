@@ -1434,7 +1434,7 @@ async function loadPlay() {
     else btn = `<button class="primary" data-launch="${esc(x.id)}" ${x.ok === false ? 'disabled' : ''}>▶ Start</button>`;
     const age = x.built ? `<div class="small">Built ${when(x.built)}${x.stale ? ' · <span style="color:#f2b84b">older than Qwen\'s latest change</span>' : ''}</div>` : '';
     return `<div class="playopt"><b>${esc(x.label)}</b><div class="small">${esc(x.note || '')}</div>${age}<div class="btns">${btn}</div></div>`;
-  }).join('') : '<div class="empty">Nothing playable found yet. When Qwen makes a game or app (main.py, index.html, package.json, a Godot project or an .exe), it shows up here.</div>';
+  }).join('') + (o.some(x => x.kind === 'desktop') ? `<div class="playopt"><b>Make a Godot or Unity version</b><div class="small">Qwen makes a new project next to this one with a step-by-step port plan and a goal that checks it plays the same. This game is never changed. Nothing starts until you pick the new project and press Start Qwen.</div><div class="btns"><button data-port="godot">🧠 Ask Qwen to make it Godot-ready</button><button data-port="unity">🧠 Ask Qwen to make it Unity-ready</button></div></div>` : '') : '<div class="empty">Nothing playable found yet. When Qwen makes a game or app (main.py, index.html, package.json, a Godot project or an .exe), it shows up here.</div>';
   $('#playBuild').innerHTML = B.state === 'failed' ? `<b style="color:#ff7b72">The last browser build failed.</b><pre class="out" style="max-height:160px">${esc(B.log || '')}</pre>` :
     B.state === 'done' && B.ended && Date.now() / 1000 - B.ended < 120 ? 'Fresh browser version ready: press ▶ Play here on “Browser version (latest build)”.' : '';
   $('#navPlay').textContent = PLAYING ? 'Play ●' : 'Play';
@@ -1452,6 +1452,16 @@ $('#playOpts').addEventListener('click', async e => {
   const t = e.target, d = t.dataset;
   if (d.play) { const x = PLAY.options.find(o => o.id === d.play); return startPlay(playSrc(d.play), x ? x.label : 'Game'); }
   if (d.newtab) return window.open(playSrc(d.newtab), '_blank');
+  if (d.port) {
+    const pl = await get('/api/port?engine=' + d.port), E = d.port === 'godot' ? 'Godot' : 'Unity';
+    if (pl.exists) return toast(`“${pl.folder.split(/[\\/]/).pop()}” already exists. Pick it in the project list to carry on with it.`, 9000);
+    const msg = `Make a ${E} version of this game?\n\nNew project: ${pl.folder}\n(this game is not changed)\n\n` +
+      (pl.tool.ok ? `${E} found: ${pl.tool.path}\n\n` : `⚠ ${pl.tool.need}\n\n`) +
+      `Its TODO list (${pl.items.length} steps):\n` + pl.items.map((x, i) => `${i + 1}. ${x.split('. Check:')[0].slice(0, 110)}…`).join('\n') +
+      `\n\nIts goal (goal mode on, ${pl.checks.length} checks), e.g. “${pl.checks[1]}”.\n\nQwen starts on it only when you pick it and press Start Qwen.`;
+    if (!confirm(msg)) return;
+    const r = await post('/api/port', {engine: d.port}); return toast(r.msg, 12000);
+  }
   if (d.asktodo) {
     const x = PLAY.options.find(o => o.id === d.asktodo);
     if (!x || !confirm('Add this item to the end of the TODO list?\n\n' + x.todo)) return;

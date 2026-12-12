@@ -10,6 +10,11 @@ Update with `update.ps1` (or the Update button on the Control tab).
   and runs them as `python -m package.main`, so their `from package import ...` lines work.
 - The browser version is only offered for games whose loop is async (what pygbag needs). Other pygame games get a
   "Browser version: not possible yet" card with a button that adds a ready TODO item to make the game browser-ready.
+- Make a Godot or Unity version: a card on the Play tab makes a NEW project next to the game ("<name> Godot" or
+  "<name> Unity", the original is never changed) with a 6-step port TODO list, a GOAL.md with 7 checks that the port
+  plays the same (goal mode on), PORT_SOURCE.md and a .gitignore. A confirm dialog shows the whole plan first, and
+  says if the editor is not installed. Editors are found on the PATH, in standard install folders, or via
+  `godot_exe` / `unity_exe` in config.json. Nothing runs until you pick the new project and start the loop.
  - 2026-12-12
 
 - Tidier new tasks: command words like "add a task:" or "todo:" are removed, a "Check:" line or a wrapped sentence

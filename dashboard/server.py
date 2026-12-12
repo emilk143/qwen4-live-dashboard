@@ -30,6 +30,7 @@ import backend  # noqa: E402
 import control  # noqa: E402
 import extras  # noqa: E402
 import play  # noqa: E402
+import port  # noqa: E402
 import updates  # noqa: E402
 import setup_wizard  # noqa: E402
 import comfy  # noqa: E402
@@ -1018,6 +1019,11 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"ok": True, "repos": github.repos()})
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": str(e)})
+            if u.path == "/api/port":
+                eng = q.get("engine") or ""
+                if eng not in port.ENGINES:
+                    return self.send(200, {"tools": port.tools(CFG)})
+                return self.send(200, port.plan(p.path, eng, play.find_entry(p.path)[0], CFG))
             if u.path == "/api/goal":
                 return self.send(200, dict(goal_status(p), live=goal_view(p), run_started=p.run_started,
                                            loop_here=p.run_state == "running"))
@@ -1355,6 +1361,12 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(settings.LESSONS_DIR, "cleanup-now.flag"), "w", encoding="utf-8") as fh:
                 fh.write(time.strftime("%Y-%m-%d %H:%M:%S"))
             return self.send(200, {"ok": True, "msg": "The lessons will be cleaned up before the TODO loop's next item (a backup is kept in lessons\\backups)."})
+        if u.path == "/api/port":
+            ok, msg = port.create(p.path, body.get("engine"), play.find_entry(p.path)[0], CFG)
+            if ok:
+                control.note("Made the %s port plan in %s (the original was not changed)" % (body.get("engine"), msg))
+            return self.send(200, {"ok": ok, "msg": msg if not ok else "Made the new project “%s”. Its TODO list and goal are ready. "
+                                   "Qwen starts on it when you pick it in the project list and press Start Qwen." % os.path.basename(msg), "folder": msg if ok else None})
         if u.path == "/api/goal_suggest":
             try:
                 return self.send(200, dict(goal.suggest(p.path, settings.user_name()), ok=True))
