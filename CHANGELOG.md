@@ -4,6 +4,20 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.2.0] - unreleased
+
+- The loop keeps going on its own: items that need you ("Needs you" notes, or ComfyUI not running) and items that kept
+  failing are parked, and the loop carries on with the rest. At the end it lists what needs you.
+- Rethink step: when an item fails all its tries, the model splits it into 2 or 3 smaller "(split)" items, or asks you
+  with a "Needs you" note. An item that is still stuck is skipped; two stuck items in a row stop the loop.
+- Code map: before each try the loop writes `.codemap.md` (files, classes and functions with line numbers, and the
+  tests) for Python, JavaScript/TypeScript, GDScript, C#, Lua, Go and Rust, so the model spends less time searching.
+- The model reviews its own diff before ticking an item, and a try that changed code without ticking gets one short
+  review task to decide whether it is done.
+- If the model server drops, the loop waits up to 20 minutes for it, and a try lost that way does not count.
+- The verdict checks the exact item, so editing other items during a try no longer confuses it.
+- TODO tab: skipped items show "⏭ Skipped" with a "Try again next run" button.
+
 ## [1.1.0] - 2026-12-12
 
 - New face: Qwen is a rounded robot head with a glowing visor. The eyes and mouth change colour and expression with

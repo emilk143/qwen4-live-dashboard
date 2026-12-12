@@ -1238,6 +1238,9 @@ function needsParse(n) {
   return {why, tries: bits.map(b => b.replace(/^Try:\s*/i, '').trim()).filter(Boolean)};
 }
 function needsHtml(n) {
+  if (/^>\s*Blocked: skipped by the loop/i.test(n || ''))
+    return `<span class="nt needs">⏭ Skipped: Qwen tried this ${esc((/after (\d+) tries/.exec(n) || [, 'a few'])[1])} times and moved on to the other items.` +
+      `<span class="needsTry"><button data-act="usesug" data-s="-1" title="Remove the skip note so Qwen tries it again on the next run">Try again next run</button> or ✂ split it into smaller jobs.</span></span>`;
   const N = needsParse(n); if (!N) return '';
   return `<span class="nt needs">🙋 Qwen needs you: ${esc(N.why)}` +
     N.tries.map((t, j) => `<span class="needsTry"><button data-act="usesug" data-s="${j}" title="Replace the item with this wording and let Qwen carry on">Use this</button> ${esc(t)}</span>`).join('') +
@@ -1256,8 +1259,8 @@ $('#todoList').addEventListener('click', async e => {
   }
   if (act === 'usesug') {
     e.stopPropagation();
-    const it = TODO.items[i], N = it.notes.map(needsParse).find(Boolean); if (!N) return;
-    const j = +e.target.dataset.s, text = j >= 0 ? N.tries[j] : it.text;
+    const it = TODO.items[i], N = it.notes.map(needsParse).find(Boolean) || {tries: []};
+    const j = +e.target.dataset.s, text = j >= 0 && N.tries[j] ? N.tries[j] : it.text;
     await todoOp({op: 'resolve_needs', i, text});
     toast(j >= 0 ? 'Changed the item. Press ▶ on it (or Restart Qwen) to let it carry on.' : 'Kept the item and removed the note.', 9000);
     return;
