@@ -260,7 +260,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 <header>
   <span id="miniFaceWrap" title="Qwen"></span><h1>Qwen Live</h1><span class="small" id="verTag" title="Qwen Live version"></span><a id="updBadge" class="pill" href="#" style="display:none;color:#e7b04a;text-decoration:none" title="A newer version is out">⬆ Update</a>
   <select id="proj" title="Project"></select>
-  <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="progress">Progress</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
+  <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="progress">Progress</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="goal">Goal</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
   <span class="pill" id="loopPill"><span class="dot"></span>Loop</span>
   <span class="pill" id="qwenPill"><span class="dot"></span>Qwen</span>
   <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
@@ -498,6 +498,28 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div class="legend" id="todoLegend"></div>
     <ul class="todoed" id="todoList"></ul>
     <div class="small" style="margin-top:8px">Click an item's text to edit it (Enter saves, Esc cancels). A backup of TODO.md is saved before every change, in data\todo-backups. While the loop runs, the item it is working on is locked.</div>
+  </div>
+</section>
+
+<section class="view ctl" id="v-goal" style="grid-template-columns:1.1fr 1fr">
+  <div class="card">
+    <h2>🎯 Goal mode <span class="small" id="goalHint"></span></h2>
+    <div class="small">Describe the finished project and list checks Qwen can test. When the TODO list runs out, Qwen reviews the project against the checks, ticks what passes, adds the next TODO items for the rest and keeps going until every check passes or a limit is reached. Saved as GOAL.md in the project.</div>
+    <label class="small" style="display:block;margin-top:10px">The goal: what should the finished project be like?</label>
+    <textarea id="goalText" rows="4" style="width:100%" placeholder="Example: A small notes app with tags, search and export that never loses data."></textarea>
+    <label class="small" style="display:block;margin-top:8px">Checklist: one check per line. Each should be something Qwen can test or see.</label>
+    <textarea id="goalChecks" rows="8" style="width:100%" placeholder="Notes can be tagged and listed by tag&#10;Search finds notes by any word, ignoring case&#10;Export writes every note to a Markdown file&#10;All tests pass and the program runs with no errors"></textarea>
+    <div class="btns">
+      <label><input type="checkbox" id="goalOn"> Goal mode on</label>
+      <label class="small">stop after <input type="number" id="goalCycles" min="1" max="200" style="width:60px"> review cycles</label>
+      <label class="small">or <input type="number" id="goalHours" min="0.5" max="168" step="0.5" style="width:60px"> hours</label>
+    </div>
+    <div class="btns"><button class="primary" id="goalSave">Save goal</button><button class="restartBtn" title="Start Qwen on the TODO list; when it runs out, Qwen reviews the goal">↻ Start Qwen</button></div>
+  </div>
+  <div class="card">
+    <h2>Checklist status <span class="spacer"></span><button id="goalReload">Reload</button></h2>
+    <ul class="todoed" id="goalStatus"></ul>
+    <div class="small" id="goalCyclesList" style="margin-top:8px"></div>
   </div>
 </section>
 
@@ -975,7 +997,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (VIEW === 'talk') { loadTalkTodo(); wFeedKey = ''; wCodeKey = ''; renderWatch(); renderWatchPics(); pollWatchCode(); }
   if (VIEW === 'history') { renderHist(); pollMetrics(); }
   if (VIEW === 'control') { loadLan(); loadGithub(); }
-  if (VIEW === 'todo') loadTodo(); if (VIEW === 'projects') loadProjects(); if (VIEW === 'lessons') loadLessons();
+  if (VIEW === 'todo') loadTodo(); if (VIEW === 'goal') loadGoal(); if (VIEW === 'projects') loadProjects(); if (VIEW === 'lessons') loadLessons();
 });
 
 // ---- Progress: a picture after every passing item, timeline, before/after slider, timelapse
@@ -1325,6 +1347,29 @@ async function restartQwen(startFrom) {
 }
 document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => restartQwen());
 document.querySelectorAll('.clearBlocked').forEach(c => c.onchange = () => document.querySelectorAll('.clearBlocked').forEach(o => o.checked = c.checked));
+
+// ---------------------------------------------------------------- Goal mode
+let GOAL = null;
+async function loadGoal() {
+  GOAL = await get('/api/goal');
+  const st = GOAL.settings || {}, n = GOAL.checks.length, ok = GOAL.checks.filter(c => c.done).length;
+  if (!(document.activeElement && ['goalText', 'goalChecks'].includes(document.activeElement.id))) {
+    $('#goalText').value = GOAL.goal || ''; $('#goalChecks').value = GOAL.checks.map(c => c.text).join('\n');
+  }
+  $('#goalOn').checked = st.goal_mode === 'on'; $('#goalCycles').value = st.max_cycles; $('#goalHours').value = st.max_hours;
+  $('#goalHint').textContent = !GOAL.exists ? 'no goal yet' : `${ok} of ${n} checks pass · goal mode ${st.goal_mode}`;
+  $('#goalStatus').innerHTML = n ? GOAL.checks.map(c => `<li class="${c.done ? 'done' : ''}"><span class="tx">${c.done ? '✅' : '⬜'} ${esc(c.text)}${c.note ? `<span class="nt">${esc(c.note)}</span>` : ''}</span></li>`).join('')
+    : '<li>No checks yet. Write them on the left and press Save goal.</li>';
+  $('#goalCyclesList').innerHTML = (GOAL.cycles || []).length ? 'Review cycles so far (newest last):<br>' + GOAL.cycles.map(esc).join('<br>') : 'No review cycles yet. Qwen reviews the goal each time the TODO list runs out.';
+}
+$('#goalSave').onclick = async () => {
+  const checks = $('#goalChecks').value.split('\n').map(x => x.trim()).filter(Boolean);
+  if ($('#goalOn').checked && !checks.length) return toast('Add at least one check before turning goal mode on.');
+  const r = await post('/api/goal', {goal: $('#goalText').value, checks, settings: {goal_mode: $('#goalOn').checked ? 'on' : 'off', max_cycles: +$('#goalCycles').value || 10, max_hours: +$('#goalHours').value || 12}});
+  toast(r.msg || (r.ok ? 'Saved.' : 'Could not save.'), 6000); loadGoal();
+};
+$('#goalReload').onclick = loadGoal;
+setInterval(() => { const a = document.activeElement; if (VIEW === 'goal' && !(a && a.closest && a.closest('#v-goal') && /INPUT|TEXTAREA/.test(a.tagName))) loadGoal(); }, 15000);
 
 // ---------------------------------------------------------------- TODO editor
 let TODO = null;

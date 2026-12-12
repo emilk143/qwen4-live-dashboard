@@ -4,6 +4,14 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.6.0] - unreleased
+
+- Goal mode (new Goal tab): describe the finished project and list checks the model can test. When the TODO list
+  runs out, the model reviews the project against the checks and writes PASS/FAIL with evidence; the loop ticks the
+  passing checks in GOAL.md, adds the next 3-6 TODO items under "## Goal cycle N" and keeps going. It stops when every
+  check passes (and the project check, if set, passes too) or when the cycle or hour limit is reached. Saved as
+  GOAL.md in the project, with a backup before every change. Off unless you turn it on for a project.
+
 ## [1.5.0] - 2026-12-12
 
 - Progress tab: a picture of the project after every item that passes, rendered in the background from exactly the

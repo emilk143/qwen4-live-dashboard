@@ -18,6 +18,8 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
   vision, ComfyUI with music, sound and video models) each say whether your PC can run them.
 - **TODO list**: add, edit, reorder and split items; "Ask Qwen" breaks a big request into small, testable items.
 - **Talk**: chat with the model about what it is doing, by text or voice; redirect it mid-task.
+- **Goal mode**: give a project a goal and a checklist; when the TODO list runs out, the model reviews its work
+  against the checks and writes the next items until every check passes or a limit is reached.
 - **Progress tab**: a picture after every passing item, a timeline to play through, a before/after slider and a
   timelapse video/GIF.
 - **GitHub (optional)**: connect your account, link or clone a repository, and push the model's passing work to a
@@ -175,6 +177,14 @@ between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the 
 
 The loop uses its own Cline settings folder (`data/cline-data`) pointed at your server, so your normal Cline setup in
 VS Code is left alone. Set `loop.cline_data_dir` to `"user"` to use your own Cline settings (and MCP servers) instead.
+
+## Goal mode
+
+Open the **Goal** tab, describe the finished project, list checks the model can test (one per line), set a limit
+(review cycles or hours) and turn goal mode on. It is saved as `GOAL.md` in the project. Each time the TODO list runs
+out, the model reviews the project against the checks (without changing code), the loop ticks what passes with a
+short note, and adds the next items for the rest under `## Goal cycle N` in `TODO.md`. The loop stops when every
+check passes (and your `check_command`, if you set one) or a limit is reached.
 
 ## Progress pictures
 

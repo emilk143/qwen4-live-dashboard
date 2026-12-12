@@ -158,7 +158,7 @@ function Write-CodeMap {
   [System.IO.File]::WriteAllLines($map, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
   if ($UseGit) {
     $ex = Join-Path $Project '.git\info\exclude'
-    foreach ($n in '.codemap.md', '.split.md') {
+    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md') {
       if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch $n -Quiet))) { Add-Content $ex $n }
     }
   }
@@ -484,15 +484,119 @@ function Test-MediaItem([string]$t) {
 
 if ($UseGit -and -not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Log 'git not found: running without git.'; $UseGit = $false }
 
+# ------------------------------------------------------------------ goal mode
+# GOAL.md in the project: '# Goal' text, '## Checklist' with '- [ ]' checks, '## Settings' with 'goal_mode: on',
+# 'max_cycles: N', 'max_hours: N'. When the TODO list runs out, the model reviews the project against the checklist and
+# writes the next items; the loop stops when every check passes or a limit is reached.
+$goalFile = Join-Path $Project 'GOAL.md'
+function Read-Goal {
+  if (-not (Test-Path $goalFile)) { return $null }
+  $lines = @(Get-Content $goalFile -Encoding utf8)
+  $g = @{ lines = $lines; checks = @(); on = $false; maxCycles = 10; maxHours = 12; goal = '' }
+  $sec = ''; $goalText = @()
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    $l = $lines[$i]
+    if ($l -match '^#\s*Goal\s*$') { $sec = 'goal'; continue }
+    if ($l -match '^##\s*Checklist') { $sec = 'checks'; continue }
+    if ($l -match '^##\s*Settings') { $sec = 'settings'; continue }
+    if ($l -match '^#') { $sec = ''; continue }
+    if ($sec -eq 'goal' -and $l.Trim()) { $goalText += $l.Trim() }
+    if ($sec -eq 'checks' -and $l -match '^\s*- \[([ xX])\]\s*(.+)$') { $g.checks += @{ line = $i; done = ($Matches[1] -ne ' '); text = $Matches[2].Trim() } }
+    if ($sec -eq 'settings') {
+      if ($l -match '^\s*goal_mode:\s*(\S+)') { $g.on = $Matches[1] -match '^(on|yes|true|1)$' }
+      if ($l -match '^\s*max_cycles:\s*(\d+)') { $g.maxCycles = [int]$Matches[1] }
+      if ($l -match '^\s*max_hours:\s*([\d.]+)') { $g.maxHours = [double]$Matches[1] }
+    }
+  }
+  $g.goal = $goalText -join ' '
+  return $g
+}
+# Writes the review result into GOAL.md: ticks passing checks and puts one '  > Review' note under each check.
+function Save-GoalReview($g, $results) {
+  $out = New-Object System.Collections.Generic.List[string]
+  $stamp = Get-Date -Format 'MMM d h:mm tt'
+  for ($i = 0; $i -lt $g.lines.Count; $i++) {
+    $l = $g.lines[$i]
+    if ($l -match '^\s+> Review') { continue }
+    $k = -1; for ($c = 0; $c -lt $g.checks.Count; $c++) { if ($g.checks[$c].line -eq $i) { $k = $c } }
+    if ($k -ge 0 -and $results.ContainsKey($k + 1)) {
+      $r = $results[$k + 1]
+      $out.Add(('- [{0}] {1}' -f $(if ($r.pass) { 'x' } else { ' ' }), $g.checks[$k].text))
+      $out.Add(('  > Review {0}: {1} - {2}' -f $stamp, $(if ($r.pass) { 'PASS' } else { 'NOT YET' }), $r.note))
+    } else { $out.Add($l) }
+  }
+  [System.IO.File]::WriteAllLines($goalFile, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
+}
+# One goal cycle. Returns 'off', 'reached', 'more', 'limit' or 'none'.
+function Invoke-GoalCycle {
+  $g = Read-Goal
+  if (-not $g -or -not $g.on -or $g.checks.Count -eq 0) { return 'off' }
+  if ($script:goalCycles -ge $g.maxCycles) { Write-Log "STOPPED: goal mode reached its limit of $($g.maxCycles) review cycles; $(@($g.checks | Where-Object { -not $_.done }).Count) of $($g.checks.Count) checks still open"; return 'limit' }
+  if (((Get-Date) - $script:runStart).TotalHours -ge $g.maxHours) { Write-Log "STOPPED: goal mode reached its limit of $($g.maxHours) hours; $(@($g.checks | Where-Object { -not $_.done }).Count) of $($g.checks.Count) checks still open"; return 'limit' }
+  $script:goalCycles++
+  Write-Log "Goal review $($script:goalCycles) of up to $($g.maxCycles): the model checks the project against GOAL.md ($($g.checks.Count) checks)..."
+  $reviewFile = Join-Path $Project '.goal-review.md'
+  for ($try = 1; $try -le 2; $try++) {
+    if (Test-Path $reviewFile) { Remove-Item $reviewFile -Force }
+    Write-CodeMap
+    $n = 0; $list = ($g.checks | ForEach-Object { $n++; "$n) $($_.text)" }) -join ' ; '
+    $gp = "GOAL REVIEW ONLY. Do not change any code, GOAL.md or TODO.md. The goal for this project: $(ConvertTo-PromptText $g.goal) ### Checklist: $(ConvertTo-PromptText $list) ### " +
+      'Check each item honestly against the project as it is now: read .codemap.md and the code, run the existing tests one at a time$(if ($RunCheck) { " or the project check ($checkCmd)" }), and run the program when that helps (only in a way that cannot hang). Do not guess: a check passes only with evidence. ' +
+      "Then write the file .goal-review.md in this folder with one line per check: 'PASS <number>: <evidence>' or 'FAIL <number>: <what is missing>'. " +
+      "After those lines write a line 'NEXT:' and then 3 to 6 lines starting with - : the next TODO items that move the most important FAIL checks forward, in order, each ONE small testable change (file or screen, what to change, how to verify it). " +
+      'If every check passes, write NEXT: with nothing after it. End with a one-line summary.'
+    Invoke-ClineTask -Cwd $Project -Prompt $gp -Timeout 900 -WatchRepeats $true
+    if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s(TODO|GOAL|\.goal-review)\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'goal-review' } }
+    if (-not (Test-Path $reviewFile)) { Write-Log '  goal review: no review file was written'; continue }
+    $rv = @(Get-Content $reviewFile -Encoding utf8)
+    Remove-Item $reviewFile -Force -ErrorAction SilentlyContinue
+    $results = @{}; $next = @(); $inNext = $false
+    foreach ($l in $rv) {
+      if ($l -match '^\s*NEXT:') { $inNext = $true; continue }
+      if ($inNext) { if ($l -match '^\s*(?:-|\*|\d+[.)])\s+(\S.*)$') { $next += $Matches[1].Trim() }; continue }
+      if ($l -match '^\s*(PASS|FAIL)\s*#?(\d+)\s*[:.-]\s*(.*)$') { $results[[int]$Matches[2]] = @{ pass = ($Matches[1] -eq 'PASS'); note = (Get-ShortText $Matches[3].Trim() 200) } }
+    }
+    if ($results.Count -eq 0) { Write-Log '  goal review: could not read the results'; continue }
+    # A check without a result counts as not yet passing.
+    for ($c = 1; $c -le $g.checks.Count; $c++) { if (-not $results.ContainsKey($c)) { $results[$c] = @{ pass = $false; note = 'not reviewed' } } }
+    Save-GoalReview $g $results
+    $passing = @($results.Values | Where-Object { $_.pass }).Count
+    Write-Log "  goal review: $passing of $($g.checks.Count) checks pass"
+    if ($passing -eq $g.checks.Count) {
+      $ok = $true
+      if ($RunCheck) { & cmd /c $checkCmd *> $null; $ok = ($LASTEXITCODE -eq 0) }
+      if ($ok) {
+        if ($UseGit) { Invoke-Git add GOAL.md | Out-Null; Invoke-Git commit -q -m 'Goal reached: every check passes' | Out-Null }
+        Write-Log "STOPPED: Goal reached! All $($g.checks.Count) checks in GOAL.md pass."
+        return 'reached'
+      }
+      $next = @("Make the project check pass again: run $checkCmd, read the first failure and fix that one problem")
+    }
+    if ($next.Count -eq 0) { Write-Log '  goal review: no next items were given'; continue }
+    $todoLines = [System.Collections.Generic.List[string]](Get-Content $todo -Encoding utf8)
+    $todoLines.Add(''); $todoLines.Add("## Goal cycle $($script:goalCycles) ($(Get-Date -Format 'MMM d h:mm tt'), $passing of $($g.checks.Count) checks pass)")
+    foreach ($t in ($next | Select-Object -First 6)) { $todoLines.Add("- [ ] $t") }
+    [System.IO.File]::WriteAllLines($todo, [string[]]$todoLines, (New-Object System.Text.UTF8Encoding($false)))
+    if ($UseGit) { Invoke-Git add TODO.md GOAL.md | Out-Null; Invoke-Git commit -q -m "Goal cycle $($script:goalCycles): $passing of $($g.checks.Count) checks pass, $([Math]::Min(6, $next.Count)) new items" | Out-Null }
+    Write-Log "  goal review: added $([Math]::Min(6, $next.Count)) new items; carrying on"
+    return 'more'
+  }
+  Write-Log 'STOPPED: goal mode could not get a usable review from the model twice.'
+  return 'none'
+}
+
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
 if ($UseGit) { Initialize-Git }
-$lastItem = $null; $attempts = 0; $round = 0; $skips = 0
+$lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0; $script:runStart = Get-Date
 try {
   while ($round -lt $MaxRounds) {
     # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
     if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
     $item = Get-NextItem
     if (-not $item) {
+      $gr = "$(@(Invoke-GoalCycle)[-1])"   # last value only, in case a helper wrote to the pipeline
+      if ($gr -eq 'more') { $lastItem = $null; continue }
+      if ($gr -ne 'off') { break }
       $parked = Get-ParkedItems
       if ($parked.Count -gt 0) { Write-Log "STOPPED: finished everything it could; $($parked.Count) item(s) need you (see their notes): $(Get-ShortText ($parked -join ' / ') 220)" }
       else { Write-Log 'All TODO items are checked. Done.' }

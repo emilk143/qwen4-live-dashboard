@@ -36,6 +36,7 @@ import comfy  # noqa: E402
 import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
+import goal  # noqa: E402
 CFG = settings.CFG
 SNAP_ROOT = settings.SNAP_ROOT
 WORK_ROOT = settings.WORK_ROOT
@@ -943,6 +944,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"ok": True, "repos": github.repos()})
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": str(e)})
+            if u.path == "/api/goal":
+                return self.send(200, goal.read(p.path))
             if u.path == "/api/progress":
                 sl = slug(p.path)
                 d = os.path.join(progress.ROOT, sl)
@@ -1272,6 +1275,12 @@ class H(BaseHTTPRequestHandler):
             if ok:
                 control.note("GitHub: " + msg)
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/goal":
+            try:
+                goal.write(p.path, body.get("goal", ""), body.get("checks") or [], body.get("settings") or {}, control.BACKUPS)
+                return self.send(200, {"ok": True, "msg": "Goal saved."})
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"ok": False, "msg": "Could not save the goal: %s" % e})
         if u.path == "/api/progress":
             a = body.get("action")
             if a == "timelapse":
