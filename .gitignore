@@ -6,3 +6,4 @@ __pycache__/
 # logs the loop writes inside projects
 todo-run*.log
 .plan.md
+tools-backup/

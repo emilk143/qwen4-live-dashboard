@@ -214,6 +214,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
+| `loop.tools_dir` | Where shared tools the loop uses live (default `tools`). Put known-good copies in `tools-backup` next to `dashboard`: if a try changes one of them, the loop puts the good copy back before each round and before the check, and keeps the changed copy in `data/changed-tools`. |
 | `loop.cline_path`, `loop.cline_data_dir` | Where Cline is, and which settings it uses (see above). |
 | `media_folders`, `screenshot_folders` | Extra folders whose pictures and sounds show in the dashboard. `{project}` works here too. |
 | `snapshot` | Headless screenshots of pygame projects after code changes (`enabled`, `entry`, `captures`, `keys`). |

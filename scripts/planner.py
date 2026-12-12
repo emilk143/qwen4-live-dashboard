@@ -230,6 +230,9 @@ def check_split(ans, project, item=None):
                 bad.append("a line does not have the 4 parts (file :: function :: change :: Check:)")
             continue
         f, fn, what, chk = [x.strip().strip("`") for x in m.groups()]
+        if re.match(r"(no change|nothing to change|just re-?run|only re-?run|verify only)", what, re.I):
+            bad.append("every piece must change something; drop pieces that only re-run a check (put that check on the piece before)")
+            continue
         if "," in f or " and " in f or ";" in f:
             bad.append("one file per piece (%s)" % f)
             continue

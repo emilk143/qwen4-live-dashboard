@@ -351,6 +351,27 @@ function Get-FailingRun {
   }
   return $null
 }
+# Shared tools that live outside the project's git (a check script, a test helper) cannot be restored by an undo.
+# Put known-good copies in <dashboard folder>\tools-backup; whenever a try changed one, the loop puts it back (the
+# changed copy is kept in <data>\changed-tools). Where the live copies are: loop.tools_dir (default <dashboard folder>\tools).
+$toolsBackup = Join-Path $root 'tools-backup'
+$toolsLive = $(if ((Get-Opt 'tools_dir' '')) { Resolve-CfgPath (Get-Opt 'tools_dir' '') } else { Join-Path $root 'tools' })
+function Restore-LoopTools {
+  if (-not (Test-Path $toolsBackup)) { return }
+  foreach ($b in Get-ChildItem $toolsBackup -File) {
+    $live = Join-Path $toolsLive $b.Name
+    $same = (Test-Path $live) -and ((Get-FileHash $live).Hash -eq (Get-FileHash $b.FullName).Hash)
+    if (-not $same) {
+      if (Test-Path $live) {
+        $keep = Join-Path $data ('changed-tools\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $b.Name)
+        New-Item -ItemType Directory -Force (Split-Path $keep) | Out-Null; Copy-Item $live $keep -Force
+      }
+      New-Item -ItemType Directory -Force $toolsLive | Out-Null
+      Copy-Item $b.FullName $live -Force
+      Write-Log "  restored the shared tool $($b.Name): a try had changed it (the changed copy is in $(Join-Path $data 'changed-tools'))"
+    }
+  }
+}
 function Invoke-DirectPlan([string]$Item, [string]$PrevPlan, [string]$Steer) {
   if (-not $DirectPlan) { return $null }
   $pa = @()
@@ -795,7 +816,7 @@ try {
       $preWhy = $null
       if (-not $script:preSplit.ContainsKey($item)) {
         if (Test-MultiPart $item) { $preWhy = 'It has several parts. Split it up front so each part is one try.' }
-        elseif ($DirectPlan -and (Get-SplitDepth $item) -lt $MaxSplitDepth) {
+        elseif ($DirectPlan -and (Get-SplitDepth $item) -eq 0) {   # pieces of a split are never pre-split again
           $rk = Invoke-Planner @('--mode', 'risk') $item
           if ($rk -and $rk.risk -ge 0.5 -and $rk.n -ge 6) { $preWhy = "Items like this one often failed their first try ($($rk.why)). Split it into safer pieces up front." }
         }
@@ -848,6 +869,7 @@ try {
     }
     $round++
     Write-CodeMap
+    Restore-LoopTools
     Write-Log "Round $round (attempt $attempts): $(Get-ShortText $item)$(if ($media) { '  [ComfyUI tools]' })"
     $itemText = ConvertTo-PromptText $item
     $start = Get-Date
@@ -999,6 +1021,7 @@ try {
     if ($passed -and $RunCheck) {
       $ErrorActionPreference = 'Continue'
       Push-Location $Project
+      Restore-LoopTools
       $checkOut = @(& cmd /c $checkCmd 2>&1 | ForEach-Object { "$_" })
       Pop-Location
       $checkCode = $LASTEXITCODE

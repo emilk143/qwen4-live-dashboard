@@ -32,6 +32,10 @@ Smarter task breakdown
   "FIRST FIX THIS ERROR" with the exact output instead of starting over. Kept work is undone before a stop, a reload,
   the end of a run or moving to another item.
 - PLANNER_DEBUG=1 prints the model's raw split answers.
+- Fixed: on Windows PowerShell the after-try run read a blank exit code, so passing tests counted as failures.
+- Pieces of a split are never split again up front, and the splitter rejects pieces that change nothing.
+- Shared tools are protected: known-good copies in tools-backup are put back before each round and before the check
+  if a try changed them (see loop.tools_dir).
 
 ## [1.7.0] - 2026-12-12
 
