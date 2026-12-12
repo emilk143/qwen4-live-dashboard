@@ -293,10 +293,10 @@ function Stop-ClineTask {
 }
 
 # Runs one Cline task. Streams output to the window and log, stops it if the same action repeats.
-function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$WatchRepeats, [bool]$Media = $false) {
+function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$WatchRepeats, [bool]$Media = $false, [int]$Patience = 0) {
   $script:taskLines = New-Object System.Collections.Generic.List[string]
   $script:repeatStopped = $false
-  $lastAction = $null; $same = 0
+  $lastAction = $null; $same = 0; $probes = 0
   $seen = @{}   # actions since the last edit: catches loops that cycle through several commands
   $extra = @()
   if ($clineDataDir) { $extra = @('--data-dir', $(if ($Media -and $mediaDataDir) { $mediaDataDir } else { $clineDataDir })) }
@@ -306,7 +306,7 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
       $s = "$_"; Write-Host $s; Add-LogLine $s; $script:taskLines.Add($s)
       if ($WatchRepeats -and -not $script:repeatStopped) {
         $plain = $s -replace '\x1b\[[0-9;]*m', ''
-        if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{} }   # an edit in between means it is not stuck
+        if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{}; $probes = 0 }   # an edit in between means it is not stuck
         elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
           $action = $plain.Trim()
           # Cline cuts long arguments off with '...', so different commands can print the same line. Only count those
@@ -315,18 +315,28 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
           # means it is going round in circles. Cut-off '...' lines can hide different commands, so they need more repeats.
           # Cut-off read/search/list lines look the same even when they read different parts of a file: not counted.
           if ($action.EndsWith('...') -and $action -match '^\[(read_files|search_files|list_files|list_code_definition_names|fetch|browser)') { return }
-          $seen[$action] = 1 + [int]$seen[$action]
-          $cycleLimit = if ($action.EndsWith('...')) { 5 } else { 4 }
+          # Re-reading output or code (Get-Content, Select-String, git diff...) is normal while debugging: only the
+          # same line several times IN A ROW counts for those, not the cycle count. Waits (Start-Sleep) always count.
+          $readOnly = ($action -match '^\[run_commands\]\s*(Set-Location [^;]+;\s*|cd [^;]+;\s*)?(Get-Content|Select-String|Get-ChildItem|Get-Item|Test-Path|gc |cat |type |dir |ls |git (diff|status|log|show))') -and ($action -notmatch 'Start-Sleep|sleep ')
+          if (-not $readOnly) { $seen[$action] = 1 + [int]$seen[$action] }
+          # Endless probing: many different commands (probe scripts, one-off tests) with no code edit in between.
+          if (-not $readOnly -and $action -match '^\[run_commands\]') { $probes++ }
+          if ($probes -ge (18 + 4 * $Patience)) {
+            $script:repeatStopped = $true
+            $script:stopWhy = "it ran $probes commands without changing any code (endless probing)"; Write-Log "  STOPPING this try: $probes commands in a row without changing any code (endless probing)"
+            Stop-ClineTask; return
+          }
+          $cycleLimit = $Patience + $(if ($action.EndsWith('...')) { 7 } else { 6 })
           if ($seen[$action] -ge $cycleLimit) {
             $script:repeatStopped = $true
-            Write-Log "  STOPPING this try: it keeps going in circles; this action ran $($seen[$action]) times with no edit in between: $(Get-ShortText $action 120)"
+            $script:stopWhy = "it kept repeating the same action"; Write-Log "  STOPPING this try: it keeps going in circles; this action ran $($seen[$action]) times with no edit in between: $(Get-ShortText $action 120)"
             Stop-ClineTask; return
           }
           if ($action.EndsWith('...') -and $action -notmatch 'Start-Sleep|sleep ') { $lastAction = $null; $same = 0; return }
           if ($action -eq $lastAction) { $same++ } else { $lastAction = $action; $same = 1 }
-          if ($same -ge $RepeatLimit) {
+          if ($same -ge ($RepeatLimit + [math]::Min(1, $Patience))) {
             $script:repeatStopped = $true
-            Write-Log "  STOPPING this try: the same action ran $RepeatLimit times in a row: $(Get-ShortText $action 120)"
+            $script:stopWhy = "it kept repeating the same action"; Write-Log "  STOPPING this try: the same action ran $same times in a row: $(Get-ShortText $action 120)"
             Stop-ClineTask
           }
         }
@@ -390,7 +400,7 @@ function Invoke-Reflection([string]$Item, $Lines, [bool]$Failed, [double]$Minute
   $ok = $false
   if (Test-Path $lessonsFile) {
     $after = (Get-Item $lessonsFile).Length
-    $ok = ($after -ge [math]::Floor($before * 0.7)) -and ($after -le 12000)
+    $ok = ($after -ge [math]::Floor($before * 0.7)) -and ($after -le 30000)
   }
   if (-not $ok) {
     Copy-Item (Join-Path $lessonsDir 'lessons.prev.md') $lessonsFile -Force
@@ -593,8 +603,18 @@ function Invoke-GoalCycle {
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
 if ($UseGit) { Initialize-Git }
 $lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0; $script:runStart = Get-Date
+$script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false
 try {
   while ($round -lt $MaxRounds) {
+    # The loop script was updated while running (for example by update.ps1): restart into the new version here,
+    # between items, so no try is cut off.
+    $stamp = (Get-Item $PSCommandPath).LastWriteTimeUtc
+    if ($stamp -ne $script:selfStamp) {
+      $script:selfStamp = $stamp; $perr = $null
+      [void][System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$perr)
+      if ($perr.Count -eq 0) { Write-Log 'The loop was updated: restarting into the new version between items.'; $script:reload = $true; break }
+      Write-Log 'The loop script was updated but has errors; keeping the running version.'
+    }
     # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
     if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
     $item = Get-NextItem
@@ -678,7 +698,7 @@ try {
         'Do NOT change any other file, do not run tests, do not edit TODO.md. End with a one-line summary.'
       if ($steerText) { $pprompt += " NOTE FROM THE USER (plan around it): $steerText" }
       Write-Log '  planning...'
-      Invoke-ClineTask -Cwd $Project -Prompt $pprompt -Timeout $PlanTimeout -WatchRepeats $true
+      Invoke-ClineTask -Cwd $Project -Prompt $pprompt -Timeout $PlanTimeout -WatchRepeats $true -Patience 2
       if (Test-Path $planFile) { Write-Log "  plan written ($((Get-Content $planFile).Count) lines)" } else { Write-Log '  no plan was written; continuing without one' }
       $planHead = if (Test-Path $planFile) { (Get-Content $planFile -Encoding utf8 | Where-Object { $_.Trim() } | Select-Object -First 1) } else { '' }
       if ($planHead -match '^\s*NEEDS YOU:\s*(.+)$') {
@@ -759,7 +779,7 @@ try {
       }
     }
     $why = ''
-    if ($script:repeatStopped) { $why = "stopped: the same action repeated $RepeatLimit times" }
+    if ($script:repeatStopped) { $why = "stopped: $($script:stopWhy)" }
     elseif (-not $checked) { $why = "still unchecked (exit code $($script:taskExit))" }
     $passed = $checked -and -not $script:repeatStopped
     if ($passed) {
@@ -806,3 +826,4 @@ try {
 finally {
   Write-Log "=== Run ended after $round round(s) ==="
 }
+if ($script:reload) { & $PSCommandPath @PSBoundParameters; exit $LASTEXITCODE }

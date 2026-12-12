@@ -1435,6 +1435,14 @@ def main():
     a = ap.parse_args()
     if a.project:
         CFG["project"] = os.path.normpath(a.project)
+    else:
+        # Start on the project the TODO loop is working on right now (else the one picked last time, from config.json).
+        try:
+            loop = control.procs()["loop"]
+        except Exception:  # noqa: BLE001
+            loop = None
+        if loop and loop.get("project") and os.path.isdir(loop["project"]):
+            CFG["project"] = os.path.normpath(loop["project"])
     if not CFG.get("project"):
         CFG["project"] = proj().path
     port = a.port or CFG.get("port", 8765)

@@ -186,7 +186,7 @@ def system():
     loop = pr["loop"]
     if loop:
         # A loop started before the flag check was added to run-todo.ps1 cannot see the flag.
-        loop["sees_flag"] = loop_knows_flag() and loop["started"] >= os.path.getmtime(LOOP_SCRIPT) - 1
+        loop["sees_flag"] = loop_knows_flag()   # every loop checks the flag (and reloads itself when the script is updated)
     up = backend.status().get("up")
     mode = (ctl["launcher"] or "running") if up else "off"
     s.update(loop=loop, llama=pr["llama"], mode=mode, launchers=launchers_view(),

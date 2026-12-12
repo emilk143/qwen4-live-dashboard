@@ -4,6 +4,25 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.7.0] - unreleased
+
+Dashboard
+- Remembers the open tab across reloads (and in the address, e.g. #progress).
+- Keyboard shortcuts: 1-9 and 0 switch tabs, / or T types to Qwen, S shows or hides the stats bar, R refreshes the
+  tab, Esc closes pictures and boxes, ? lists them (also the ⌨ button). 📊 hides the stats bar.
+- Compact stats grid, single-column layout on phones, shorter disk figures, long values cut off cleanly.
+- Polls less while the tab is in the background; a red banner when the dashboard server can't be reached.
+- Failed tries in the history show why at a glance: ⟲ going in circles, ⚠ checks failed, ⏱ out of time.
+- Starts on the project the TODO loop is working on, when it is running.
+
+TODO loop
+- More patient guard: reading code or output (Get-Content, Select-String, git diff...) no longer counts as going in
+  circles, the cycle limits are higher (6, or 7 for cut-off lines), and planning gets extra patience.
+- New stop for endless probing: 18 commands in a row without any code edit. Each stop records its reason.
+- The lessons file may grow to 30,000 characters (new lessons were being rejected at 12,000).
+- When the loop script is updated (for example by update.ps1), a running loop restarts into the new version between
+  items, if the new script parses cleanly.
+
 ## [1.6.2] - 2026-12-12
 
 - The loop's helper files (.codemap.md, .split.md, .goal-review.md, .plan.md) are all kept out of git, and any that a

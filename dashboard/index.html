@@ -84,7 +84,9 @@ main{padding:14px 18px;display:grid;gap:14px;grid-template-columns:minmax(0,1.15
 nav{display:flex;gap:4px;margin-left:8px}
 nav button{border-color:transparent;background:transparent;color:var(--mut)}
 nav button.on{color:#fff;border-color:var(--acc);background:#1e2c45}
-.sys{display:flex;gap:10px;padding:8px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:#12151b}
+.sys{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:8px 18px;border-bottom:1px solid var(--line);background:#12151b}
+body.statsMin .sys{display:none}
+#statsBtn,#keysBtn{padding:3px 8px;font-size:12px}
 .met{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:150px;flex:1}
 .met .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;display:flex;justify-content:space-between;gap:8px}
 .met .v{font-size:15px;font-weight:600;margin:1px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -118,16 +120,16 @@ button:disabled{opacity:.5;cursor:default}
 .sugChip.used{opacity:.45;text-decoration:line-through;cursor:default}
 .sugChip.goalIdea{border-radius:8px}
 .pgStage{background:#0b0e16;border-radius:10px;padding:10px}
-.cmp{position:relative;max-width:960px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:8px;overflow:hidden;user-select:none}
-.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pgc{position:relative;max-width:960px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:8px;overflow:hidden;user-select:none}
+.pgc img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .cmpTop{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 0 0 50%)}
 .cmpBar{position:absolute;top:0;bottom:0;left:50%;width:3px;background:#5ee7ff;cursor:ew-resize;display:none;transform:translateX(-1px)}
 .cmpBar span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#5ee7ff;color:#04121a;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-weight:800}
 .cmpLab{position:absolute;top:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:6px;display:none;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmpLab.l{left:8px}.cmpLab.r{right:8px}
-.cmp.on .cmpBar,.cmp.on .cmpLab{display:block}
-.cmp:not(.on) .cmpTop{display:none}
-.cmp.on{cursor:ew-resize}
+.pgc.on .cmpBar,.pgc.on .cmpLab{display:block}
+.pgc:not(.on) .cmpTop{display:none}
+.pgc.on{cursor:ew-resize}
 .pgTimeline{display:flex;gap:8px;overflow-x:auto;padding:10px 2px}
 .pgT{flex:0 0 150px;background:var(--panel2);border:2px solid transparent;border-radius:8px;padding:4px;cursor:pointer;position:relative}
 .pgT img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:5px;display:block;background:#000}
@@ -223,14 +225,18 @@ pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0
 header{flex-wrap:nowrap;overflow-x:auto;gap:10px;padding:8px 14px}
 nav button{white-space:nowrap;padding:5px 9px}
 .pill{flex:0 0 auto}
-@media (max-width:1350px){#updated{display:none}}
+#updated{white-space:nowrap}
+.met .v{overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1450px){#updated{display:none}}
 @media (max-width:1180px){h1{display:none}#loopPill .lt{display:none}}
+@media (max-width:760px){.talk,.ctl,main{grid-template-columns:minmax(0,1fr)!important;padding:10px}.talk>.card{grid-row:auto!important}.ctl{grid-template-columns:minmax(0,1fr)}.met .v{white-space:normal;font-size:13px}header{padding:6px 8px}}
 #modelPill{cursor:pointer}
 .rate{font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 7px;border-radius:999px;border:1px solid currentColor}
 .rate.yes{color:#3fbf7f}.rate.limited{color:#e7b04a}.rate.no{color:#ef5b5b}
 #launcherBtns button.on{border-color:#3fbf7f;box-shadow:0 0 0 1px #3fbf7f inset}
 @media (max-width:1100px){#modelPill{display:none}}
-@media (max-width:760px){#qwenPill{display:none}.sys .met{min-width:130px}}
+@media (max-width:760px){#qwenPill{display:none}.sys{grid-template-columns:repeat(2,1fr);padding:6px 10px}.sys .met{min-width:0}}
+@media (max-width:1250px){nav button{padding:5px 6px}nav{gap:1px}#qwenPill b{max-width:170px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom;white-space:nowrap}}
 /* 5. tidier live screen */
 .hero{display:flex;gap:14px;align-items:flex-start}
 .heroface{flex:0 0 96px}
@@ -272,6 +278,8 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
   <span class="spacer"></span>
   <span class="small" id="updated"></span>
+  <button id="statsBtn" title="Show or hide the PC stats bar (S)">📊</button>
+  <button id="keysBtn" title="Keyboard shortcuts (?)">⌨</button>
 </header>
 <div class="sys" id="sys"></div>
 <main class="view on" id="v-live">
@@ -451,7 +459,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
       <button id="pgSnap" title="Take a picture of the last saved version now">📸 Take a picture now</button>
       <button id="pgLapse" title="Turn all the pictures into a short video and GIF">🎞 Make timelapse</button></h2>
     <div class="pgStage">
-      <div class="cmp" id="pgCmp">
+      <div class="pgc" id="pgCmp">
         <img id="pgA" alt=""><div class="cmpTop" id="pgTop"><img id="pgB" alt=""></div>
         <div class="cmpBar" id="pgBar"><span>⇔</span></div>
         <div class="cmpLab l" id="pgLabA"></div><div class="cmpLab r" id="pgLabB"></div>
@@ -655,9 +663,15 @@ async function get(u) { const r = await fetch(u); if (!r.ok) throw new Error(r.s
 let S = null, codeTab = 'live', artTab = 'all', lastFeedKey = '', MEDIA = null, selRender = null, selFrame = 0;
 
 // ---------------------------------------------------------------- state / progress
+pollState.fails = 0;
 async function pollState() {
-  try { S = await get('/api/state'); renderState(); $('#updated').textContent = 'updated ' + new Date().toLocaleTimeString(); }
-  catch (e) { $('#updated').textContent = 'dashboard server not reachable'; }
+  try { S = await get('/api/state'); renderState(); $('#updated').textContent = 'updated ' + new Date().toLocaleTimeString(); pollState.fails = 0; const ob = $('#offBar'); if (ob) ob.remove(); }
+  catch (e) {
+    $('#updated').textContent = 'dashboard server not reachable';
+    if (++pollState.fails >= 3 && !$('#offBar')) { const b = document.createElement('div'); b.id = 'offBar';
+      b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:70;background:#8b1d24;color:#fff;padding:8px 14px;text-align:center;font-size:14px';
+      b.textContent = 'Can\'t reach the dashboard server. If it was closed, start the dashboard again (start-dashboard.bat); this page reconnects by itself.'; document.body.appendChild(b); }
+  }
 }
 function bar(el, frac, cls) { el.className = 'bar' + (cls ? ' ' + cls : ''); el.firstElementChild.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
 
@@ -769,7 +783,7 @@ function renderState() {
   const rs = S.rounds.filter(r => r.result !== 'running').slice(-14);
   const pass = S.rounds.filter(r => r.result === 'passed').length, fail = S.rounds.filter(r => r.result === 'failed').length;
   if (!HIST || !HIST.stats.tries) $('#tally').textContent = `${pass} passed · ${fail} failed (this log)`;
-  if (!HIST || !HIST.history.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins || ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins ?? ''}m</div>`).join('');
+  if (!HIST || !HIST.history.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins || ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins ?? ''}m${tryWhyIcon(r)}</div>`).join('');
 
   // feed
   const key = S.feed.length + ':' + (S.feed.length ? JSON.stringify(S.feed[S.feed.length - 1]) : '');
@@ -1208,7 +1222,7 @@ async function pollSys() {
   const wt = L.busy && L.tps ? L.tps : null, rt = L.busy && L.read_tps ? L.read_tps : null;
   m.push(met('Qwen speed', `${wt != null ? wt : '–'} write · ${rt != null ? Math.round(rt) : '–'} read`, Math.min(1, (wt || 0) / 90), 'tok/s' + (L.last_tps ? ` · last ${L.last_tps}/${Math.round(L.last_read_tps || 0)}` : ''), '', spark('tps', 90, '#6aa9ff')));
   if (L.n_ctx) m.push(met('Context used', `${Math.round((L.prompt_tokens || 0) / 1000)}k / ${Math.round(L.n_ctx / 1000)}k`, (L.prompt_tokens || 0) / L.n_ctx, L.prompt_cached ? `cached ${Math.round(L.prompt_cached / 1000)}k` : '', lvl((L.prompt_tokens || 0) / L.n_ctx)));
-  m.push(met('Disk free', (SYS.disks || []).map(d => `${d.drive}: ${GB(d.free)}`).join(' · ') + ' GB', 0, ''));
+  m.push(met('Disk free', (SYS.disks || []).map(d => { const g = d.free / 1073741824; return `${d.drive} ${g >= 1000 ? (g / 1024).toFixed(1) + 'T' : Math.round(g) + 'G'}`; }).join(' · '), 0, ''));
   $('#sys').innerHTML = m.join('');
 
   // control view
@@ -1361,6 +1375,12 @@ async function restartQwen(startFrom) {
 document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => restartQwen());
 document.querySelectorAll('.clearBlocked').forEach(c => c.onchange = () => document.querySelectorAll('.clearBlocked').forEach(o => o.checked = c.checked));
 
+// Small hint on a failed try chip: ⟲ stopped for going in circles, ⚠ the checks failed, ⏱ ran out of time.
+function tryWhyIcon(r) {
+  if (r.result === 'passed') return '';
+  const w = r.why || '';
+  return /repeat|circles|probing/i.test(w) ? ' ⟲' : /check/i.test(w) ? ' ⚠' : /time|limit/i.test(w) ? ' ⏱' : '';
+}
 // ---------------------------------------------------------------- Goal mode
 let GOAL = null;
 async function loadGoal() {
@@ -2336,7 +2356,7 @@ async function pollHist() {
   } else $('#eta').textContent = S && S.todo && !S.todo.open ? 'All done!' : '';
   if (st.tries) $('#tally').textContent = `${st.passed} passed · ${st.failed} failed · ${st.pass_rate}% pass rate`;
   const rs = HIST.history.slice(-16);
-  if (rs.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins ?? ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins != null ? Math.round(r.mins * 10) / 10 : ''}m</div>`).join('');
+  if (rs.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins ?? ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins != null ? Math.round(r.mins * 10) / 10 : ''}m${tryWhyIcon(r)}</div>`).join('');
   if (VIEW === 'history') renderHist();
 }
 function renderHist() {
@@ -2487,14 +2507,38 @@ pollHist(); setInterval(pollHist, 30000);
 pollMetrics(); setInterval(pollMetrics, 10000);
 loadLan();
 
-pollSys(); setInterval(pollSys, 3000);
+pollSys(); setInterval(() => { if (!document.hidden) pollSys(); }, 3000);
 setInterval(() => { if (VIEW === 'todo' && !document.activeElement.isContentEditable) loadTodo(); }, 8000);
 
+// ---- quality of life: remember the tab, keyboard shortcuts, stats bar toggle
+const TABS = [...document.querySelectorAll('nav button')];
+TABS.forEach((b, i) => { if (i < 10) { b.title = b.textContent + ' (key ' + ((i + 1) % 10) + ')'; b.setAttribute('aria-keyshortcuts', String((i + 1) % 10)); } b.addEventListener('click', () => { localStorage.setItem('qwen-view', b.dataset.v); history.replaceState(null, '', '#' + b.dataset.v); }); });
+{ const want = (location.hash || '').slice(1) || localStorage.getItem('qwen-view'); const b = TABS.find(x => x.dataset.v === want); if (b && want !== 'live') setTimeout(() => b.click(), 50); }
+const setStats = min => { document.body.classList.toggle('statsMin', min); localStorage.setItem('qwen-stats-min', min ? '1' : '0'); };
+setStats(localStorage.getItem('qwen-stats-min') === '1');
+$('#statsBtn').onclick = () => setStats(!document.body.classList.contains('statsMin'));
+const KEYS_HELP = 'Shortcuts: 1-9 and 0 switch tabs · / or T: type to Qwen · S: show/hide the stats bar · R: refresh this tab · Esc: close pictures and boxes · hold Space: talk to Qwen';
+$('#keysBtn').onclick = () => toast(KEYS_HELP, 9000);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if ($('#zoom').style.display === 'flex') { $('#zoom').style.display = 'none'; return; }
+    document.querySelectorAll('.modal').forEach(m => { if (getComputedStyle(m).display !== 'none') m.style.display = 'none'; });
+    return;
+  }
+  if (typing() || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (/^[0-9]$/.test(e.key)) { const b = TABS[(+e.key + 9) % 10]; if (b) { b.click(); e.preventDefault(); } return; }
+  const k = e.key.toLowerCase();
+  if (e.key === '/' || k === 't') { e.preventDefault(); TABS.find(x => x.dataset.v === 'talk').click(); setTimeout(() => $('#chatIn').focus(), 60); return; }
+  if (k === 's') { setStats(!document.body.classList.contains('statsMin')); return; }
+  if (k === 'r') { const b = TABS.find(x => x.dataset.v === VIEW); if (b) b.click(); toast('Refreshed.', 1200); return; }
+  if (e.key === '?') toast(KEYS_HELP, 9000);
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollState(); lastLiveKey = ''; pollCode(); pollMedia(); pollSys(); } });
 window.addEventListener('focus', () => { if (!MEDIA) pollMedia(); });
 pollState(); pollCode(); pollMedia();
 setTimeout(() => { if (!MEDIA) pollMedia(); }, 1500);
-setInterval(pollState, 2000);
+let stateTick = 0;
+setInterval(() => { stateTick++; if (!document.hidden || isSpeaker() || stateTick % 3 === 0) pollState(); }, 2000);
 setInterval(() => { if (codeTab === 'live') pollCode(); }, 4000);
 setInterval(pollMedia, 15000);
 
