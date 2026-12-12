@@ -4,6 +4,15 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.4.0] - unreleased
+
+- Optional GitHub card on the Control tab: connect an account through Git Credential Manager (sign-in in the browser,
+  the token stays in Windows Credential Manager), link a project to one of your repositories or create a new private
+  one, clone a repository as a new project, and push passing work to its own branch or a pull request, by hand or
+  after each passing item. Pushing is off by default, never touches the default branch unless you allow it, only
+  sends committed work, and never overwrites GitHub's history. Settings live in data/github.json (no secrets). The
+  card can only be changed on the PC itself, not from a phone.
+
 ## [1.3.0] - 2026-12-12
 
 - Auto-split: the planning step can judge an item too big for one try and split it into 2 to 4 smaller "(split)" items

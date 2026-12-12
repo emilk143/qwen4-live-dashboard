@@ -34,6 +34,7 @@ import updates  # noqa: E402
 import setup_wizard  # noqa: E402
 import comfy  # noqa: E402
 import inbox  # noqa: E402
+import github  # noqa: E402
 CFG = settings.CFG
 SNAP_ROOT = settings.SNAP_ROOT
 WORK_ROOT = settings.WORK_ROOT
@@ -844,6 +845,15 @@ class H(BaseHTTPRequestHandler):
                                        "last_task": (read_text(os.path.join(d, "last-task.txt"), 400000) or "")[-12000:]})
             if u.path == "/api/steer":
                 return self.send(200, steer_view())
+            if u.path == "/api/github":
+                st = github.status()
+                st["project"] = github.project_info(p.path)
+                return self.send(200, st)
+            if u.path == "/api/github/repos":
+                try:
+                    return self.send(200, {"ok": True, "repos": github.repos()})
+                except Exception as e:  # noqa: BLE001
+                    return self.send(200, {"ok": False, "msg": str(e)})
             if u.path == "/api/inbox":
                 return self.send(200, inbox.listing(p.path))
             if u.path == "/api/voice":
@@ -1131,6 +1141,38 @@ class H(BaseHTTPRequestHandler):
                 ok, msg = False, "unknown action"
             control._cache.pop("comfy", None)
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/github":
+            if not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "GitHub settings can only be changed on the PC itself."})
+            a = body.get("action")
+            try:
+                if a == "login":
+                    github.login()
+                    return self.send(200, {"ok": True, "msg": "A window opened: sign in to GitHub in your browser, then come back."})
+                if a == "logout":
+                    ok, msg = github.logout(body.get("user", ""))
+                elif a == "save":
+                    cur = github.save_settings(p.path, body.get("settings") or {})
+                    return self.send(200, {"ok": True, "msg": "Saved.", "settings": cur})
+                elif a == "link":
+                    ok, msg = github.link(p.path, body.get("repo", ""))
+                elif a == "create":
+                    ok, msg = github.create_repo(p.path, body.get("name", ""), body.get("private", True))
+                elif a == "clone":
+                    root = settings.path(CFG.get("projects_root"))
+                    if not root:
+                        return self.send(200, {"ok": False, "msg": "Set projects_root in config.json first (the folder where new projects go)."})
+                    ok, msg, dest = github.clone(body.get("repo", ""), root)
+                    return self.send(200, {"ok": ok, "msg": msg, "path": dest})
+                elif a == "push":
+                    ok, msg = github.push(p.path, "asked from the dashboard", make_pr=bool(body.get("pr")))
+                else:
+                    ok, msg = False, "unknown action"
+            except Exception as e:  # noqa: BLE001
+                ok, msg = False, str(e)
+            if ok:
+                control.note("GitHub: " + msg)
+            return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/mode":
             ok, msg = control.request_mode(body.get("mode"), body.get("resume", False), p.path)
             return self.send(200, {"ok": ok, "msg": msg})
@@ -1280,6 +1322,18 @@ def main():
     extras.init(CFG=CFG, proj=proj, llama_status=llama_status, control=control, slug=slug, H=H)
     updates.start()
     threading.Thread(target=extras.metrics_sampler, daemon=True).start()
+
+    def github_watcher():
+        """Pushes new passing commits for projects that are set to push (off by default)."""
+        while True:
+            time.sleep(20)
+            try:
+                loop = control.procs()["loop"]
+                for path in {os.path.normpath(CFG["project"])} | ({os.path.normpath(loop["project"])} if loop else set()):
+                    github.auto_push_check(path, control.note)
+            except Exception:  # noqa: BLE001
+                pass
+    threading.Thread(target=github_watcher, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     lc = CFG.get("lan", {})
     if lc.get("enabled") and lc.get("pin_hash"):

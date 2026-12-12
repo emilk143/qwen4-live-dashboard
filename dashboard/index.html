@@ -346,6 +346,13 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div class="btns"><button class="primary" id="lanToggle">Turn on</button><button id="lanFw">Allow through Windows Firewall</button></div>
     <div class="small">Only devices on your home network can reach it, and only with the PIN. Wrong PINs lock it for 5 minutes after 5 tries. On the phone you can watch, type to Qwen and use the buttons; the microphone only works on this PC (phones need https for it). Changing these settings only works on this PC.</div>
   </div>
+  <div class="card" id="ghCard">
+    <h2>GitHub <span class="small" id="ghBadge"></span></h2>
+    <div id="ghAcct" class="small">Checking…</div>
+    <div class="btns" id="ghAcctBtns"></div>
+    <div id="ghProj" style="margin-top:10px"></div>
+    <div class="small" style="margin-top:8px">Optional. Sign-in happens on github.com in your browser; the key is kept by Windows (Credential Manager), never in the dashboard's files. Qwen always works and commits on this PC; GitHub only gets its work when you turn pushing on. Pushing sends finished commits only, so it is safe while it works.</div>
+  </div>
   <div class="card">
     <h2>Free everything</h2>
     <div class="small">Stops the TODO loop, Cline, the model server on this PC and game test servers, and frees the graphics card and RAM (for gaming, say). A half-done item is undone safely and saved in data\rejected. The same thing: <b>scripts\stop-everything.ps1</b>.</div>
@@ -909,8 +916,85 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (VIEW === 'play') loadPlay();
   if (VIEW === 'talk') { loadTalkTodo(); wFeedKey = ''; wCodeKey = ''; renderWatch(); renderWatchPics(); pollWatchCode(); }
   if (VIEW === 'history') { renderHist(); pollMetrics(); }
-  if (VIEW === 'control') loadLan();
+  if (VIEW === 'control') { loadLan(); loadGithub(); }
   if (VIEW === 'todo') loadTodo(); if (VIEW === 'projects') loadProjects(); if (VIEW === 'lessons') loadLessons();
+});
+
+// ---- GitHub (optional): connect an account, link/clone a repo, push passing work to a branch or a pull request
+let GH = null, GH_REPOS = null;
+async function loadGithub() {
+  try { GH = await get('/api/github'); } catch (e) { $('#ghAcct').textContent = 'Could not check GitHub.'; return; }
+  const P = GH.project, st = P.settings;
+  $('#ghBadge').textContent = st.mode === 'github' && (st.repo || P.remote) ? '· ' + S.name + ' → ' + (st.repo || P.remote) : '· ' + S.name + ' is local only';
+  if (!GH.gcm) { $('#ghAcct').innerHTML = 'Git Credential Manager was not found. Install <b>Git for Windows</b> (it includes it) to connect GitHub.'; $('#ghAcctBtns').innerHTML = ''; $('#ghProj').innerHTML = ''; return; }
+  $('#ghAcct').innerHTML = GH.connected ? `Connected as <b>${GH.accounts.map(esc).join(', ')}</b>` : 'Not connected. Qwen works locally.';
+  $('#ghAcctBtns').innerHTML = GH.connected
+    ? `<button data-gh="login">Add another account</button><button data-gh="logout">Disconnect…</button>`
+    : `<button class="primary" data-gh="login">Connect GitHub</button>`;
+  const linked = st.mode === 'github' && (st.repo || P.remote);
+  let h = `<div class="small">Project <b>${esc(S.name)}</b>${P.branch ? ' · working branch on this PC: <code>' + esc(P.branch) + '</code>' : ''}</div>`;
+  h += `<div class="btns"><label><input type="radio" name="ghMode" value="local" ${st.mode !== 'github' ? 'checked' : ''}> Work locally only</label>
+        <label><input type="radio" name="ghMode" value="github" ${st.mode === 'github' ? 'checked' : ''} ${GH.connected || P.remote ? '' : 'disabled'}> Work from GitHub</label></div>`;
+  if (st.mode === 'github') {
+    if (!linked || !P.remote) {
+      h += `<div class="btns"><button data-gh="pick">Link to one of my repositories…</button><button data-gh="create">Create a new private repository for it…</button></div>`;
+    } else {
+      h += `<div class="small">Linked to <a href="https://github.com/${esc(st.repo || P.remote)}" target="_blank">${esc(st.repo || P.remote)}</a></div>
+      <div class="btns"><label>After each passing item:
+        <select id="ghPush"><option value="off">don't push (default)</option><option value="branch">push to a branch</option><option value="pr">push and open a pull request</option></select></label>
+        <label>Branch <input id="ghBranch" value="${esc(st.branch)}" style="width:140px"></label></div>
+      <div class="btns"><label title="Off by default. Pull requests are safer: you review before it reaches main."><input type="checkbox" id="ghMain" ${st.allow_main ? 'checked' : ''}> Allow pushing straight to the main branch</label>
+        <button data-gh="save">Save</button><button data-gh="push">Push now</button><button data-gh="pr">Push and open a pull request now</button></div>`;
+      if (P.last) h += `<div class="small">${P.last.ok ? '' : '⚠ '}${esc(P.last.msg)} ${P.last.pr ? `<a href="${esc(P.last.pr)}" target="_blank">open the pull request</a>` : ''}</div>`;
+    }
+  }
+  if (GH.connected) h += `<div class="btns" style="margin-top:8px"><button data-gh="clone">Clone a repository as a new project…</button></div>`;
+  h += `<div id="ghRepos"></div>`;
+  $('#ghProj').innerHTML = h;
+  if ($('#ghPush')) $('#ghPush').value = st.push;
+}
+async function ghRepoList(action) {
+  $('#ghRepos').innerHTML = '<div class="small">Loading your repositories…</div>';
+  const r = GH_REPOS || await get('/api/github/repos');
+  if (!r.ok) { $('#ghRepos').innerHTML = `<div class="small">${esc(r.msg)}</div>`; return; }
+  GH_REPOS = r;
+  $('#ghRepos').innerHTML = `<input id="ghFilter" placeholder="Filter…" style="width:100%;margin:6px 0"><div id="ghList" style="max-height:260px;overflow:auto"></div>`;
+  const draw = () => { const f = ($('#ghFilter').value || '').toLowerCase();
+    $('#ghList').innerHTML = r.repos.filter(x => x.full_name.toLowerCase().includes(f)).slice(0, 80).map(x =>
+      `<div class="btns" style="margin:2px 0"><button data-ghr="${esc(x.full_name)}" data-gha="${action}">${action === 'clone' ? 'Clone' : 'Link'}</button>
+       <span>${esc(x.full_name)} ${x.private ? '🔒' : ''}</span><span class="small">${esc(x.description).slice(0, 80)}</span></div>`).join('') || '<div class="small">No repositories.</div>'; };
+  $('#ghFilter').oninput = draw; draw();
+}
+$('#ghCard').addEventListener('change', async e => {
+  if (e.target.name === 'ghMode') { const r = await post('/api/github', {action: 'save', settings: {mode: e.target.value}}); toast(r.msg); loadGithub(); }
+});
+$('#ghCard').addEventListener('click', async e => {
+  const t = e.target, a = t.dataset.gh, rr = t.dataset.ghr;
+  if (rr) {
+    const act = t.dataset.gha;
+    if (act === 'clone' && !confirm(`Download ${rr} into your projects folder as a new project? Nothing on GitHub changes.`)) return;
+    if (act === 'link' && !confirm(`Link ${S.name} to ${rr}? This only remembers where to push; nothing is pushed until you turn pushing on.`)) return;
+    t.disabled = true; t.textContent = '…';
+    const r = await post('/api/github', {action: act, repo: rr}); toast(r.msg, 7000);
+    if (r.ok && act === 'clone') { toast(r.msg + ' Pick it from the project list at the top.', 9000); }
+    return loadGithub();
+  }
+  if (!a) return;
+  if (a === 'login') { const r = await post('/api/github', {action: 'login'}); toast(r.msg, 9000); let n = 0; const iv = setInterval(async () => { n++; const g = await get('/api/github'); if (g.connected && (!GH || g.accounts.length > GH.accounts.length)) { clearInterval(iv); toast('GitHub connected.'); loadGithub(); } if (n > 60) clearInterval(iv); }, 5000); return; }
+  if (a === 'logout') { const u = GH.accounts.length === 1 ? GH.accounts[0] : prompt('Disconnect which account?', GH.accounts[0]); if (!u || !confirm(`Disconnect ${u} from this PC? Git on this PC will ask you to sign in again before it can push.`)) return; const r = await post('/api/github', {action: 'logout', user: u}); toast(r.msg); return loadGithub(); }
+  if (a === 'pick') return ghRepoList('link');
+  if (a === 'clone') return ghRepoList('clone');
+  if (a === 'create') { const n = prompt('Name for the new private repository on GitHub:', S.name.replace(/\s+/g, '-')); if (!n) return; if (!confirm(`Create the private repository ${n} on your GitHub account and link ${S.name} to it?`)) return; const r = await post('/api/github', {action: 'create', name: n, private: true}); toast(r.msg, 7000); return loadGithub(); }
+  if (a === 'save') {
+    const set = {push: $('#ghPush').value, branch: $('#ghBranch').value, allow_main: $('#ghMain').checked};
+    if (set.allow_main && !GH.project.settings.allow_main && !confirm('Allow Qwen\'s work to be pushed straight to the main branch? Without this, it can only go to its own branch or a pull request.')) { $('#ghMain').checked = false; return; }
+    const r = await post('/api/github', {action: 'save', settings: set}); toast(r.ok ? 'Saved. ' + (set.push === 'off' ? 'Nothing will be pushed automatically.' : 'New passing items will be pushed to ' + r.settings.branch + '.') : r.msg); return loadGithub();
+  }
+  if (a === 'push' || a === 'pr') {
+    const st = GH.project.settings;
+    if (!confirm(`Push ${S.name}'s committed work to the branch ${st.branch} on ${st.repo || GH.project.remote}${a === 'pr' ? ' and open a pull request' : ''}?`)) return;
+    t.disabled = true; const r = await post('/api/github', {action: 'push', pr: a === 'pr'}); toast(r.msg, 9000); return loadGithub();
+  }
 });
 // When the dashboard page is updated on disk, offer a reload (so new features show up without hunting for Ctrl+F5)
 let PAGE_VER = null;

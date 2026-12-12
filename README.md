@@ -18,6 +18,8 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
   vision, ComfyUI with music, sound and video models) each say whether your PC can run them.
 - **TODO list**: add, edit, reorder and split items; "Ask Qwen" breaks a big request into small, testable items.
 - **Talk**: chat with the model about what it is doing, by text or voice; redirect it mid-task.
+- **GitHub (optional)**: connect your account, link or clone a repository, and push the model's passing work to a
+  branch or a pull request. Off by default.
 - **Drop files into Talk**: drag in images, files or folders (or paste a screenshot) and ask about them; turn them into
   TODO tasks or copy them into the project.
 - **Checks before building**: new items are checked against finished work and the code, the model verifies a feature
