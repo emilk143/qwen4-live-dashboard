@@ -21,7 +21,7 @@ import shutil
 import time
 import urllib.request
 
-DEFAULTS = {"goal_mode": "off", "max_cycles": 10, "max_hours": 12}
+DEFAULTS = {"goal_mode": "on", "max_cycles": 10, "max_hours": 12}
 
 
 def path(project):

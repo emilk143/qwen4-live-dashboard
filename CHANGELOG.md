@@ -10,6 +10,7 @@ Update with `update.ps1` (or the Update button on the Control tab).
   stays with its task, and a numbered list becomes one task per number. Used by the TODO Add box, Talk, Suggest
   split and the review box.
 - The breakdown prompt keeps each check on its item's line, one item per number.
+- Goal mode is on by default: a saved goal with checks is used unless you untick it ("goal_mode: off" in GOAL.md).
 
 ## [1.8.0] - 2026-12-12
 

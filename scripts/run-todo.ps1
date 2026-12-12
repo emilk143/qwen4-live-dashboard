@@ -684,7 +684,7 @@ $goalFile = Join-Path $Project 'GOAL.md'
 function Read-Goal {
   if (-not (Test-Path $goalFile)) { return $null }
   $lines = @(Get-Content $goalFile -Encoding utf8)
-  $g = @{ lines = $lines; checks = @(); on = $false; maxCycles = 10; maxHours = 12; goal = '' }
+  $g = @{ lines = $lines; checks = @(); on = $true; maxCycles = 10; maxHours = 12; goal = '' }   # a saved goal is on unless GOAL.md says goal_mode: off
   $sec = ''; $goalText = @()
   for ($i = 0; $i -lt $lines.Count; $i++) {
     $l = $lines[$i]
