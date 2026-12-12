@@ -189,7 +189,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `projects_root` | Folder whose sub-folders (with a TODO.md or .git) show up as projects. New projects are made here. |
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
-| `loop.round_timeout_s`, `loop.max_attempts`, `loop.plan`, `loop.learn`, `loop.use_git` | Loop limits and steps. |
+| `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, and how many set-aside items stop a run). |
 | `loop.cline_path`, `loop.cline_data_dir` | Where Cline is, and which settings it uses (see above). |
 | `media_folders`, `screenshot_folders` | Extra folders whose pictures and sounds show in the dashboard. `{project}` works here too. |
 | `snapshot` | Headless screenshots of pygame projects after code changes (`enabled`, `entry`, `captures`, `keys`). |

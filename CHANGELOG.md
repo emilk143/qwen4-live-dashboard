@@ -4,6 +4,15 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.3.0] - unreleased
+
+- Auto-split: the planning step can judge an item too big for one try and split it into 2 to 4 smaller "(split)" items
+  before any code is written.
+- A failing item is broken down again and again (up to `loop.max_split_depth`, default 3 levels) instead of being set
+  aside after one rethink; only an item still failing at the deepest level is set aside.
+- The "two stuck items in a row" stop is gone: a run now stops only after `loop.max_skips` set-aside items (default 8)
+  or `loop.max_rounds`. `.split.md` is kept out of git like `.codemap.md`.
+
 ## [1.2.0] - 2026-12-12
 
 - The loop keeps going on its own: items that need you ("Needs you" notes, or ComfyUI not running) and items that kept

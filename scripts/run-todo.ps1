@@ -9,8 +9,9 @@
 #   - A try is stopped when the same action repeats several times in a row.
 #   - Needs you: an item that does not fit the project gets a '> Needs you: why | Try: ... | Try: ...' note and is
 #     parked; the loop carries on with the other items and you pick a better wording in the dashboard later.
-#   - After the tries run out, a rethink step splits the item into smaller '(split)' items or asks you; an item that is
-#     still stuck is skipped (parked). Two stuck items in a row stop the loop.
+#   - Planning can judge an item TOO BIG and split it first. After the tries run out, the item is broken into 2 to 4
+#     smaller '(split)' items (up to max_split_depth levels deep) or comes back to you; only an item that is still stuck
+#     at the deepest level is set aside. The run stops after max_skips set-aside items or max_rounds rounds.
 #   - A code map (.codemap.md, kept out of git) is written before each try; the model reviews its own diff before
 #     ticking; a try that changed code without ticking gets one review task; a server drop waits up to 20 minutes
 #     and does not count as a failed try.
@@ -46,6 +47,9 @@ if ($MaxRounds -le 0) { $MaxRounds = [int](Get-Opt 'max_rounds' 100) }
 $RoundTimeout = [int](Get-Opt 'round_timeout_s' 1800)
 $PlanTimeout  = [int](Get-Opt 'plan_timeout_s' 420)
 $MaxAttempts  = [int](Get-Opt 'max_attempts' 2)
+$MaxSplitDepth = [int](Get-Opt 'max_split_depth' 3)   # an item can be broken down this many levels deep (split, split 2, split 3)
+$MaxSkips     = [int](Get-Opt 'max_skips' 8)          # stop the run after this many items had to be set aside
+$tryMins      = [math]::Max(5, [int]($RoundTimeout / 60))
 $Learn        = [bool](Get-Opt 'learn' $true)
 $SlowMinutes  = [int](Get-Opt 'slow_minutes' 15)
 $Plan         = [bool](Get-Opt 'plan' $true)
@@ -154,8 +158,60 @@ function Write-CodeMap {
   [System.IO.File]::WriteAllLines($map, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
   if ($UseGit) {
     $ex = Join-Path $Project '.git\info\exclude'
-    if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch '.codemap.md' -Quiet))) { Add-Content $ex '.codemap.md' }
+    foreach ($n in '.codemap.md', '.split.md') {
+      if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch $n -Quiet))) { Add-Content $ex $n }
+    }
   }
+}
+# How many times an item has already been broken down: "... (split)" = 1, "... (split 2)" = 2.
+function Get-SplitDepth([string]$Item) {
+  if ($Item -match '\(split (\d+)\)\s*$') { return [int]$Matches[1] }
+  if ($Item -match '\(split\)\s*$') { return 1 }
+  return 0
+}
+# Replaces an unchecked item (and its note lines) with smaller unchecked items, marked with their split depth.
+function Set-SplitItems([string]$Item, [string[]]$Parts) {
+  $depth = (Get-SplitDepth $Item) + 1
+  $tag = if ($depth -le 1) { ' (split)' } else { " (split $depth)" }
+  $clean = @($Parts | ForEach-Object { ($_ -replace '^\s*(?:- \[[ xX]\]\s*|[-*]\s+|\d+[.)]\s+)', '' -replace '\s*\(split(?: \d+)?\)\s*$', '').Trim() } | Where-Object { $_.Length -gt 8 })
+  if ($clean.Count -lt 2) { return $false }
+  $lines = [System.Collections.Generic.List[string]](Get-Content $todo -Encoding utf8)
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match '^\s*- \[ \]\s*(.+)$' -and $Matches[1].Trim() -eq $Item) {
+      $j = $i + 1; while ($j -lt $lines.Count -and $lines[$j] -match '^\s+\S') { $j++ }
+      $lines.RemoveRange($i, $j - $i)
+      $lines.InsertRange($i, [string[]]@($clean | ForEach-Object { "- [ ] $_$tag" }))
+      [System.IO.File]::WriteAllLines($todo, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+      if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m "Loop: broke an item into $($clean.Count) smaller ones" | Out-Null }
+      return $true
+    }
+  }
+  return $false
+}
+# Asks the model (no code changes) to break an item into smaller ones. It writes .split.md; the loop edits TODO.md itself.
+# Returns 'split', 'needs' or 'none'.
+function Invoke-Split([string]$Item, [string]$Why) {
+  $splitFile = Join-Path $Project '.split.md'
+  if (Test-Path $splitFile) { Remove-Item $splitFile -Force }
+  Write-CodeMap
+  $sp = "BREAK DOWN ONLY, do not change any code file and do not edit TODO.md. This TODO item needs to be broken into smaller items: $(ConvertTo-PromptText $Item) ### Why: $(ConvertTo-PromptText $Why) ### " +
+    "Read .codemap.md and only the code you need. Then write the file .split.md in this folder with 2 to 4 lines, each starting with - and each ONE small change that one $tryMins-minute try can finish and test: " +
+    'say which file or screen, what to change, and end with how to verify it (a test or a visible result). Put them in the order they must be done; together they must do everything the item asks, nothing more. ' +
+    "ONLY if the item does not fit this project or truly needs a decision from the user, write instead ONE line: 'NEEDS YOU: <why> | Try: <option 1> | Try: <option 2>'. End with a one-line summary."
+  Invoke-ClineTask -Cwd $Project -Prompt $sp -Timeout $PlanTimeout -WatchRepeats $true
+  if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s(TODO|\.split)\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'breakdown' } }
+  if (-not (Test-Path $splitFile)) { return 'none' }
+  $out = @(Get-Content $splitFile -Encoding utf8 | Where-Object { $_.Trim() })
+  Remove-Item $splitFile -Force -ErrorAction SilentlyContinue
+  $needs = $out | Where-Object { $_ -match '^\s*NEEDS YOU:\s*(.+)$' } | Select-Object -First 1
+  if ($needs -and $needs -match '^\s*NEEDS YOU:\s*(.+)$') {
+    [void](Add-NeedsNote $Item $Matches[1].Trim())
+    if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: item needs the user' | Out-Null }
+    return 'needs'
+  }
+  $parts = @($out | Where-Object { $_ -match '^\s*(?:-|\*|\d+[.)])\s+\S' })
+  if (Set-SplitItems $Item $parts) { return 'split' }
+  return 'none'
 }
 function Test-ServerUp { (Test-Url "$serverUrl/health") -or (Test-Url "$serverUrl/v1/models") }
 # Waits (up to $Minutes) for the model server instead of giving up, e.g. while it restarts or switches mode.
@@ -430,7 +486,7 @@ if ($UseGit -and -not (Get-Command git -ErrorAction SilentlyContinue)) { Write-L
 
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
 if ($UseGit) { Initialize-Git }
-$lastItem = $null; $attempts = 0; $round = 0; $skipStreak = 0
+$lastItem = $null; $attempts = 0; $round = 0; $skips = 0
 try {
   while ($round -lt $MaxRounds) {
     # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
@@ -445,35 +501,21 @@ try {
 
     if ($item -eq $lastItem) { $attempts++ } else { $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force } }
     if ($attempts -gt $MaxAttempts) {
-      if ($item -notmatch '\(split\)\s*$') {
-        # A different approach: the model rethinks the item (no code changes) and splits it into smaller items, or asks you.
-        Write-Log "  rethinking: $MaxAttempts tries failed, asking Qwen to split the item into smaller steps..."
-        $note = if (Test-Path $retryNote) { ConvertTo-PromptText ((Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ') } else { '' }
-        $sp = "RETHINK ONLY, do not change any code file. In TODO.md in this folder, this unchecked item failed $MaxAttempts tries: $(ConvertTo-PromptText $item) ### What went wrong last time: $note ### " +
-          'Read .codemap.md and the code it points to, then EITHER replace that one item line (and its note lines) with 2 or 3 smaller unchecked items, ' +
-          "each ONE small testable change, in order, each ending with how to verify it and with the text ' (split)'; " +
-          "OR, if the item does not fit this project or needs a decision from the user, keep it and add one line under it: '  > Needs you: <why> | Try: <option 1> | Try: <option 2>'. " +
-          'Edit only TODO.md, keep every other item exactly as it is, then end with a one-line summary.'
-        Write-CodeMap
-        Invoke-ClineTask -Cwd $Project -Prompt $sp -Timeout $PlanTimeout -WatchRepeats $true
-        if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\sTODO\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'rethink' } }
-        if (-not (Test-ItemOpen $item)) {
-          Write-Log '  rethink: Qwen split it into smaller items; carrying on with the first one'
-          if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: split a failing item into smaller ones' | Out-Null }
-          $lastItem = $null; continue
-        }
-        if (Get-NeedsNote $item) {
-          Write-Log "  rethink: Qwen says this item needs you: $(Get-ShortText (Get-NeedsNote $item) 200)"
-          if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: item needs the user' | Out-Null }
-          $lastItem = $null; continue
-        }
+      # A different approach: break the item down into smaller ones (up to $MaxSplitDepth levels), so the list keeps moving.
+      $why = "$MaxAttempts tries failed. " + $(if (Test-Path $retryNote) { (Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ' } else { '' })
+      if ((Get-SplitDepth $item) -lt $MaxSplitDepth) {
+        Write-Log "  breaking it down: $MaxAttempts tries failed, asking Qwen to split it into smaller items..."
+        $r = Invoke-Split $item $why
+        if ($r -eq 'split') { Write-Log '  broke it down into smaller items; carrying on with the first one'; $lastItem = $null; continue }
+        if ($r -eq 'needs') { Write-Log "  parked: Qwen says this item needs you: $(Get-ShortText (Get-NeedsNote $item) 200)"; $lastItem = $null; continue }
+        Write-Log '  the breakdown gave nothing usable'
       }
-      # Still stuck: park it and carry on with the other items, unless two items in a row got stuck (something bigger is wrong).
-      $skipStreak++
-      if ($skipStreak -ge 2) { Write-Log "STOPPED: two items in a row could not be done; something bigger may be wrong. Last one: $item"; break }
+      # As small as it can get and still failing: set it aside and carry on with the rest of the list.
+      $skips++
+      if ($skips -gt $MaxSkips) { Write-Log "STOPPED: $MaxSkips items had to be set aside in this run; something bigger may be wrong. Last one: $item"; break }
       Add-ItemNote $item "Blocked: skipped by the loop after $MaxAttempts tries; the dashboard's fresh start retries it"
-      if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: skipped an item that kept failing' | Out-Null }
-      Write-Log "  skipped (needs a look later): $(Get-ShortText $item 150)"
+      if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: set aside an item that kept failing' | Out-Null }
+      Write-Log "  set aside (needs a look later): $(Get-ShortText $item 150)"
       $lastItem = $null; continue
     }
 
@@ -519,6 +561,7 @@ try {
         'Start by reading .codemap.md in this folder: it lists every file, function and test with line numbers. ' +
         'FIRST check whether the project ALREADY HAS this feature: search the code for it (one Select-String with a few key words) and read the matching lines. ' +
         "If it is already there, write .plan.md with the FIRST line exactly 'ALREADY DONE: <file:line where it is> - <one sentence>' and then ONE step: how to confirm it works with an existing test$(if ($RunCheck) { " or the project check ($checkCmd)" }) or by reading the code. Do not plan to rebuild it or write a new test for it. " +
+        "If the item is TOO BIG for one $tryMins-minute try (it asks for several different things, needs changes in more than 3 files, or a whole new system), do NOT plan it: write .plan.md with the FIRST line exactly 'TOO BIG: <why>' and then 2 to 4 lines starting with - , each one smaller item (which file or screen, what to change, how to verify it), in the order they must be done. " +
         "If the item does not fit this project because it assumes something the project does not have, do NOT plan it: write .plan.md with ONE line exactly 'NEEDS YOU: <why it does not fit, one sentence> | Try: <a reworded item that fits the project> | Try: <a second option>' and nothing else. " +
         'Otherwise read only the files you need to understand it. Then write the file .plan.md in this folder: 2 to 5 numbered steps. ' +
         "Each step names the file(s) to change and what to change, and ends with 'Done when:' plus one concrete check (a command and the output that proves it). " +
@@ -536,6 +579,16 @@ try {
         if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Needs the user: item does not fit the project' | Out-Null }
         Write-Log "  parked: Qwen needs you on this item: $(Get-ShortText $needText 220)"
         $lastItem = $null; continue
+      }
+      if ($planHead -match '^\s*TOO BIG:' -and (Get-SplitDepth $item) -lt $MaxSplitDepth) {
+        $parts = @(Get-Content $planFile -Encoding utf8 | Where-Object { $_ -match '^\s*(?:-|\*|\d+[.)])\s+\S' })
+        if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\sTODO\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'planning' } }
+        if (Set-SplitItems $item $parts) {
+          Write-Log "  broke it down: Qwen judged it too big and split it into $($parts.Count) smaller items"
+          Remove-Item $planFile -Force -ErrorAction SilentlyContinue
+          $lastItem = $null; continue
+        }
+        Write-Log '  Qwen said it is too big but gave no usable parts; trying it as it is'
       }
       if ($UseGit) {
         $stray = @(Invoke-Git status --porcelain | Where-Object { $_ })
@@ -625,7 +678,6 @@ try {
 
     if ($passed) {
       Write-Log "  done in $mins min"
-      $skipStreak = 0
       if ($UseGit) { Save-Success $item }
       if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
       if ($Learn -and $mins -ge $SlowMinutes) { Invoke-Reflection -Item $item -Lines $workLines -Failed $false -Minutes $mins -Why '' }

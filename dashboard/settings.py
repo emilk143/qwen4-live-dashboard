@@ -37,6 +37,8 @@ DEFAULTS = {
         "round_timeout_s": 1800,
         "plan_timeout_s": 420,
         "max_attempts": 2,
+        "max_split_depth": 3,
+        "max_skips": 8,
         "max_rounds": 100,
         "plan": True,
         "learn": True,
