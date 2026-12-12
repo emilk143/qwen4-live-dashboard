@@ -377,7 +377,9 @@ def main():
     ap.add_argument("--minutes", type=int, default=30, help="how long one try may take")
     ap.add_argument("--budget", type=int, default=90000, help="characters of context (about 4 per token)")
     ap.add_argument("--dry", action="store_true", help="only gather the context")
-    ap.add_argument("--mode", default="plan", choices=["plan", "split", "record", "risk"])
+    ap.add_argument("--mode", default="plan", choices=["plan", "split", "record", "risk", "review"])
+    ap.add_argument("--goal-file", help="review: the project's GOAL.md")
+    ap.add_argument("--check-file", help="review: the output of the project check, if one ran")
     ap.add_argument("--history", default="", help="where tries are recorded (default data/history/tries.jsonl)")
     ap.add_argument("--why", default="", help="split: why it is being split; record: the failure reason")
     ap.add_argument("--result", default="")
@@ -387,6 +389,8 @@ def main():
     if a.history:
         global HIST
         HIST = a.history
+    if a.mode == "review":
+        return do_review(a, time.time())
     if a.mode in ("record", "risk"):
         item = read(a.item_file).strip()
         if a.mode == "record":
@@ -450,6 +454,114 @@ def main():
         with open(os.path.join(a.project, ".plan.md"), "w", encoding="utf-8") as fh:
             fh.write(text.strip() + "\n")
     print(json.dumps({"status": status or "fail", "steps": steps, "secs": secs, "why": why, "context_chars": len(ctx)}))
+
+
+REVIEW_PROMPT = """You review a project against its goal checklist. You cannot run anything now: the loop already ran
+the project check (if there is one) and gives you its output, the code map and the most relevant code. Judge each check honestly from that evidence.
+A check PASSES only when the code clearly does it AND (where a test exists for it) that test passed. A check that is only
+partly done, untested where a test is asked for, or that you cannot find in the code, is FAIL.
+
+The verdict word starts the line: write FAIL 4: ..., never PASS 4: FAIL ...
+Answer in exactly this form and nothing else:
+PASS <number>: <evidence: file/function or test name, one short line>
+FAIL <number>: <what is missing, one short line>
+(one line for EVERY check number, in order)
+NEXT:
+- <file> :: <function or 'new function NAME' or 'new file'> :: <one small change> :: Check: <command> -> <expected output>
+(3 to 6 NEXT lines: the next small TODO items that move the most important FAIL checks forward, in the order to do them.
+Each one is ONE file, ONE small change and ONE check command. Prefer finishing a check that is nearly done. If a test
+failed, the first NEXT item fixes it. If every check passes, write NEXT: with nothing after it.
+Check commands run the project's own tests or check directly, e.g. python search_test.py -> SEARCH OK;
+new behaviour gets a check in a new or extended test. A new file goes in the first part: app/style.py :: new file.)
+SUMMARY: <one line>"""
+
+
+def read_goal(path):
+    goal, checks, sec = [], [], ""
+    for l in read(path).splitlines():
+        if re.match(r"^#\s*Goal\s*$", l): sec = "goal"; continue
+        if re.match(r"^##\s*Checklist", l): sec = "checks"; continue
+        if l.startswith("#"): sec = ""; continue
+        if sec == "goal" and l.strip(): goal.append(l.strip())
+        m = re.match(r"^\s*- \[([ xX])\]\s*(.+)$", l)
+        if sec == "checks" and m: checks.append([m.group(2).strip(), m.group(1) != " ", ""])
+        m = re.match(r"^\s+> Review [^:]*:\s*(.*)$", l)
+        if sec == "checks" and m and checks: checks[-1][2] = m.group(1)[:200]
+    return " ".join(goal), checks
+
+
+def check_review(ans, n):
+    lines = [l.strip() for l in ans.strip().strip("`").splitlines()]
+    got, nxt, in_next = {}, [], False
+    for l in lines:
+        if re.match(r"^NEXT:", l, re.I): in_next = True; continue
+        if re.match(r"^SUMMARY:", l, re.I): in_next = False; continue
+        if in_next and re.match(r"^[-*]\s+\S", l): nxt.append(l); continue
+        m = re.match(r"^(PASS|FAIL)\s*#?(\d+)\s*[:.-]\s*(?:\**(PASS|FAIL)\b)?", l, re.I)
+        if m and 1 <= int(m.group(2)) <= n: got[int(m.group(2))] = (m.group(3) or m.group(1)).upper()
+    if len(got) < n:
+        missing = [str(i) for i in range(1, n + 1) if i not in got]
+        return None, "give one PASS/FAIL line for every check; missing: " + ", ".join(missing[:20])
+    if "FAIL" in got.values() and not 3 <= len(nxt) <= 6:
+        return None, "after NEXT: give 3 to 6 '- file :: function :: change :: Check: cmd -> output' lines (found %d)" % len(nxt)
+    return "review", ""
+
+
+def do_review(a, t0):
+    goal, checks = read_goal(a.goal_file)
+    if not checks:
+        print(json.dumps({"status": "fail", "why": "no checks in GOAL.md"})); return
+    # Earlier review notes are left out on purpose: they go stale as soon as the next item is done.
+    listing = "\n".join("%d) %s" % (i + 1, c[0]) for i, c in enumerate(checks))
+    results = read(a.check_file, 6000) if a.check_file else "(not run)"
+    # The whole code (not the tests) when it fits, so every check is judged on the code as it is now.
+    code, tests = [], []
+    for path in project_files(a.project):
+        r = os.path.relpath(path, a.project).replace("\\", "/")
+        if r.endswith((".json", ".toml", ".cfg")) or r.startswith(("_scratch", "lessons")):
+            continue
+        src = read(path)
+        if re.search(r"(_test|_check|\.test|\.spec|^test_)\w*\.\w+$", os.path.basename(r)):
+            doc = [l for l in src.splitlines()[:12] if l.strip()][:4]
+            tests.append("- %s: %s" % (r, " / ".join(x.strip().strip('"#') for x in doc)[:240]))
+        else:
+            code.append("### %s\n```%s\n%s\n```" % (r, os.path.splitext(r)[1].lstrip("."), src))
+    ctx = ("## Check results (the loop just ran the project check)\n" + results + "\n\n## Test files\n" + "\n".join(tests) +
+           "\n\n## The code as it is now\n" + "\n\n".join(code))
+    if len(ctx) > a.budget * 1.4:
+        extra = [["## Check results (the loop just ran the project check)", results, ""], ["## Test files", "\n".join(tests), ""]]
+        ctx, _, _ = gather(a.project, goal + "\n" + "\n".join(c[0] for c in checks), extra, a.budget)
+    with open(os.path.join(a.project, ".plan-context.md"), "w", encoding="utf-8") as fh:
+        fh.write("# Goal review\n" + listing + "\n\n" + ctx)
+    msgs = [{"role": "system", "content": REVIEW_PROMPT},
+            {"role": "user", "content": "GOAL: " + goal + "\n\nCHECKLIST:\n" + listing + "\n\n" + ctx}]
+    status, why, ans = None, "", ""
+    for attempt in range(2):
+        try:
+            ans = ask(a.url, msgs, a.model, 3500)
+        except Exception as e:  # noqa: BLE001
+            why = "the model did not answer: %s" % e; break
+        status, why = check_review(ans, len(checks))
+        if os.environ.get("PLANNER_DEBUG"):
+            sys.stderr.write("---- review answer %d (%s)\n%s\n" % (attempt + 1, why or status, ans))
+        if status: break
+        msgs += [{"role": "assistant", "content": ans}, {"role": "user", "content": "Fix this and answer again in the same form: " + why}]
+    if status:
+        # NEXT pieces become TODO-ready text, same wording as a code-aware split.
+        out = []
+        for l in ans.strip().strip("`").splitlines():
+            v = re.match(r"^\s*(PASS|FAIL)\s*#?(\d+)\s*[:.-]\s*\**(PASS|FAIL)\b\**\s*[-—:]*\s*(.*)$", l, re.I)
+            if v:
+                l = "%s %s: %s" % (v.group(3).upper(), v.group(2), v.group(4))
+            m = PIECE.match(l)
+            if m:
+                f, fn, what, chk = [x.strip().strip("`") for x in m.groups()]
+                cmd, _, expect = chk.partition("->")
+                l = "- In `%s` (%s): %s Check: `%s`%s" % (f, fn, what.rstrip(". ") + ".", cmd.strip().strip("`"), (" -> " + expect.strip().strip("`")) if expect else "")
+            out.append(l)
+        with open(os.path.join(a.project, ".goal-review.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(out).strip() + "\n")
+    print(json.dumps({"status": status or "fail", "secs": round(time.time() - t0, 1), "why": why, "checks": len(checks)}))
 
 
 def split_pieces(a, item, ctx, why):

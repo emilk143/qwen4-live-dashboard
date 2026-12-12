@@ -737,8 +737,21 @@ function Invoke-GoalCycle {
       "Then write the file .goal-review.md in this folder with one line per check: 'PASS <number>: <evidence>' or 'FAIL <number>: <what is missing>'. " +
       "After those lines write a line 'NEXT:' and then 3 to 6 lines starting with - : the next TODO items that move the most important FAIL checks forward, in order, each ONE small testable change (file or screen, what to change, how to verify it). " +
       'If every check passes, write NEXT: with nothing after it. End with a one-line summary.'
-    Invoke-ClineTask -Cwd $Project -Prompt $gp -Timeout 900 -WatchRepeats $true
-    if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s(TODO|GOAL|\.goal-review)\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'goal-review' } }
+    # Direct review first: the loop runs the project check, then ONE request judges the checklist against the code as
+    # it is now. The agent review (slower, and it tends to probe without writing anything) is the fallback.
+    $direct = $false
+    if ($try -eq 1 -and $DirectPlan -and (Test-Path $planner)) {
+      $chk = Join-Path $env:TEMP 'qwen-plan\goal-check.txt'; New-Item -ItemType Directory -Force (Split-Path $chk) | Out-Null
+      Restore-LoopTools
+      if ($RunCheck) { & cmd /c $checkCmd *> $chk } else { Set-Content -Path $chk -Value '(no project check is configured)' -Encoding utf8 }
+      $rr = Invoke-Planner @('--mode', 'review', '--goal-file', $goalFile, '--check-file', $chk) 'goal review'
+      if ($rr -and $rr.status -eq 'review' -and (Test-Path $reviewFile)) { $direct = $true; Write-Log "  goal review (direct): written in $($rr.secs) s" }
+      elseif ($rr) { Write-Log "  direct goal review gave nothing usable ($(Get-ShortText $rr.why 120)); asking the agent to review with tools" }
+    }
+    if (-not $direct) {
+      Invoke-ClineTask -Cwd $Project -Prompt $gp -Timeout 900 -WatchRepeats $true
+      if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s(TODO|GOAL|\.goal-review)\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'goal-review' } }
+    }
     if (-not (Test-Path $reviewFile)) { Write-Log '  goal review: no review file was written'; continue }
     $rv = @(Get-Content $reviewFile -Encoding utf8)
     Remove-Item $reviewFile -Force -ErrorAction SilentlyContinue
