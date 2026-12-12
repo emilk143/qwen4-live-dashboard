@@ -341,8 +341,10 @@ function Get-FailingRun {
     New-Item -ItemType Directory -Force (Split-Path $outFile) | Out-Null
     $env:SDL_VIDEODRIVER = 'dummy'; $env:SDL_AUDIODRIVER = 'dummy'
     $pr = Start-Process $py -ArgumentList $r[1] -WorkingDirectory $Project -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $null = $pr.Handle   # Windows only fills ExitCode later if the handle was read while the process ran
     if (-not $pr.WaitForExit(60000)) { try { $pr.Kill() } catch { }; return @{ cmd = $r[0]; out = "it did not finish within 60 seconds (it hangs)" } }
-    if ($pr.ExitCode -ne 0) {
+    $pr.WaitForExit(); $code = $pr.ExitCode
+    if ($null -ne $code -and $code -ne 0) {
       $out = @(Get-Content $outFile, $errFile -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^pygame-ce|^Hello from the pygame' } | Select-Object -Last 25)
       return @{ cmd = $r[0]; out = ($out -join "`n") }
     }
