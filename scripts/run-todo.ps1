@@ -7,6 +7,8 @@
 #     (TODO.md is kept), new files are MOVED to data\rejected\<time> (never deleted), with a patch of the try.
 #   - Fresh retries: a failed try's retry is a new task that gets a short "what went wrong" note.
 #   - A try is stopped when the same action repeats several times in a row.
+#   - Verify, don't rebuild: planning first searches the code; a feature that already exists is checked and ticked
+#     off ('Already done') instead of being built again.
 #   - Lessons: after a failed or slow item the model writes a lesson to data\lessons\lessons.md.
 #   - Media items (images, sound, music, video): when ComfyUI and Comfy MCP are set up, those items get the ComfyUI
 #     tools; code items run without them so their prompt stays small. ComfyUI must be running for a media item.
@@ -359,7 +361,9 @@ try {
     if ($Plan -and $attempts -eq 1) {
       if (Test-Path $planFile) { Remove-Item $planFile -Force }
       $pprompt = "PLANNING ONLY. Open TODO.md in this folder; the first unchecked item is: $itemText ### " +
-        'Read only the files you need to understand it. Then write the file .plan.md in this folder: 2 to 5 numbered steps. ' +
+        'FIRST check whether the project ALREADY HAS this feature: search the code for it (one Select-String with a few key words) and read the matching lines. ' +
+        "If it is already there, write .plan.md with the FIRST line exactly 'ALREADY DONE: <file:line where it is> - <one sentence>' and then ONE step: how to confirm it works with an existing test$(if ($RunCheck) { " or the project check ($checkCmd)" }) or by reading the code. Do not plan to rebuild it or write a new test for it. " +
+        'Otherwise read only the files you need to understand it. Then write the file .plan.md in this folder: 2 to 5 numbered steps. ' +
         "Each step names the file(s) to change and what to change, and ends with 'Done when:' plus one concrete check (a command and the output that proves it). " +
         $(if ($RunCheck) { "The last step is always: run the project check ($checkCmd) and it passes. " } else { 'The last step is always a concrete test that shows the item works. ' }) +
         'Do NOT change any other file, do not run tests, do not edit TODO.md. End with a one-line summary.'
@@ -377,6 +381,8 @@ try {
     $prompt = "Open TODO.md in this folder. Read the notes at the top, then do ONLY the first unchecked '- [ ]' item, which is: $itemText ### "
     if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
     if (Test-Path $planFile) { $prompt += 'A step plan for it is in .plan.md in this folder: follow it, step by step, and check each Done when line. ' }
+    $prompt += "VERIFY, DON'T REBUILD: if this feature already exists (the plan starts with ALREADY DONE, or you find it in the code), do NOT build it again and do NOT write a new test harness for it. " +
+      "Confirm it with the existing tests$(if ($RunCheck) { " or the project check" }) or by reading the code, then mark the item [x] and add '(Already done - <file:line>, verified by <how>)'. If only part of it exists, build just the missing part. "
     if ($attempts -gt 1 -and (Test-Path $retryNote)) {
       $note = ConvertTo-PromptText ((Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ')
       $prompt += "A PREVIOUS TRY AT THIS ITEM FAILED and its changes were undone, so you start from the last good code. What went wrong: $note ### Use a different approach. "
@@ -400,6 +406,11 @@ try {
     if ($script:repeatStopped) { $why = "stopped: the same action repeated $RepeatLimit times" }
     elseif (-not $checked) { $why = "still unchecked (exit code $($script:taskExit))" }
     $passed = $checked -and -not $script:repeatStopped
+    if ($passed) {
+      $key = "$item".Substring(0, [Math]::Min(40, "$item".Length))
+      $doneLine = @(Get-Content $todo -Encoding utf8 | Where-Object { $_ -match '^\s*- \[x\]' -and $_ -match 'Already done' -and $_.Contains($key) })
+      if ($doneLine.Count -gt 0) { Write-Log '  note: this was already in the project; Qwen verified it instead of rebuilding it' }
+    }
     if ($passed -and $RunCheck) {
       $ErrorActionPreference = 'Continue'
       Push-Location $Project

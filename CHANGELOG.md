@@ -12,6 +12,8 @@ First public release.
   commits, undone tries, check results, tokens per second and context fill (llama.cpp).
 - TODO loop for the Cline CLI with a planning step, an optional check command, git commit on pass, safe undo on
   fail, retry notes and self-written lessons.
+- Verify, don't rebuild: before planning an item the model searches the code; a feature that already exists is
+  checked and ticked off as "Already done" instead of being built again.
 - Controls: start the loop, stop after this task, restart from any item, redirect notes, stop everything, and
   start or switch the model server through your own launcher commands.
 - TODO editor with backups, undo, split-into-parts and "Ask Qwen" task breakdown.
