@@ -334,6 +334,26 @@ def ask(url, msgs, model="", max_tokens=900):
     return re.sub(r"(?s)<think>.*?</think>", "", out).strip()
 
 
+_NAMES = {}
+
+
+def _file_exists(project, f):
+    """True if f exists relative to the project, or (for a bare file name) anywhere in it."""
+    if os.path.exists(os.path.join(project, f)):
+        return True
+    if re.search(r"[\\/]", f):
+        return False
+    if project not in _NAMES:
+        names = set()
+        for root, dirs, files in os.walk(project):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "_")) and d not in ("node_modules", "venv", "build", "dist", "__pycache__")]
+            names.update(x.lower() for x in files)
+            if len(names) > 20000:
+                break
+        _NAMES[project] = names
+    return f.lower() in _NAMES[project]
+
+
 def check_shape(ans, project):
     """Returns (status, problem, cleaned_text)."""
     t = ans.strip().strip("`").strip()
@@ -356,8 +376,10 @@ def check_shape(ans, project):
         return None, "every step must end with 'Done when:' plus a check (missing in step %s)" % ", ".join(missing), t
     bad = []
     for n, s in steps:
-        for f in re.findall(r"\b[\w/\\-]+\.(?:py|js|ts|html|json|gd|cs)\b", s):
-            if not os.path.exists(os.path.join(project, f)) and not re.search(r"\bnew\b|creat|copy|add a|write a", s, re.I):
+        # Full paths ("C:\\My Projects\\App\\x.py") may contain spaces: make them project-relative first.
+        s2 = re.sub(re.escape(os.path.normpath(project)) + r"[\\/]?", "", s.replace("/", os.sep), flags=re.I)
+        for f in re.findall(r"\b[\w/\\-]+\.(?:py|js|ts|html|json|gd|cs)\b", s2):
+            if not _file_exists(project, f) and not re.search(r"\bnew\b|creat|copy|add a|write a", s, re.I):
                 bad.append(f)
     if bad:
         return None, "these files do not exist (say 'new' if you mean to create them): %s" % ", ".join(sorted(set(bad))), t

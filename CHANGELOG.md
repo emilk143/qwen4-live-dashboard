@@ -18,6 +18,8 @@ Refine & Polish packs
   GOAL.md (duplicates skipped; a goal with goal mode on is made if there is none). "Suggest packs for this project"
   asks the model which packs would help most and ticks them for you to review.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
+- Fixed: plans that named files by their full path (including paths with spaces) or by a bare file name in a
+  subfolder were rejected as "files do not exist".
 - Direct goal review: when goal mode reviews the project, the loop runs the project check and then makes ONE
   request (planner.py --mode review) that judges every check PASS/FAIL against the code as it is now and writes the
   next 3 to 6 TODO items. Incomplete answers are retried once; if it still gives nothing usable, the agent review runs
