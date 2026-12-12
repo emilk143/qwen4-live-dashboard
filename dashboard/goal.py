@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import time
+import urllib.request
 
 DEFAULTS = {"goal_mode": "off", "max_cycles": 10, "max_hours": 12}
 
@@ -108,3 +109,57 @@ def write(project, goal_text, checks, settings, backups_dir):
     with open(p, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines))
     return True
+
+
+SUGGEST_PROMPT = (
+    "You help {you} write a goal for the project '{name}', which a local coding agent keeps improving until every check "
+    "passes. Read what the project is and has so far, then reply in exactly this format and nothing else:\n"
+    "GOAL: <one or two sentences describing the finished, polished project>\n"
+    "GOAL: <a smaller, quicker version>\n"
+    "GOAL: <a more ambitious version>\n"
+    "CHECK: <one testable check>\n"
+    "(12 to 15 CHECK lines). Every check must be something the agent can verify with a headless test, by running "
+    "the program, or by reading the code: concrete numbers and screens, no vague words like 'fun' or 'better'. Mix what "
+    "already exists (so it can be confirmed) with what is missing. Include one check that all tests pass.")
+
+
+def _project_summary(project):
+    parts = []
+    for name, limit in (("README.md", 1500), (".codemap.md", 5000)):
+        try:
+            with open(os.path.join(project, name), encoding="utf-8", errors="replace") as fh:
+                parts.append("%s:\n%s" % (name, fh.read(limit)))
+        except OSError:
+            pass
+    g = read(project)
+    if g["goal"].strip() and not g["goal"].startswith("("):
+        parts.insert(0, "The goal written so far (improve on it, keep its idea):\n" + g["goal"][:800])
+    if not any(p.startswith(".codemap.md") for p in parts):
+        files = []
+        for root, dirs, fs in os.walk(project):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "_")) and d not in ("build", "node_modules", "__pycache__", "assets")]
+            files += [os.path.relpath(os.path.join(root, f), project) for f in fs if f.endswith((".py", ".js", ".ts", ".html", ".gd", ".cs"))]
+        parts.append("Code files: " + ", ".join(sorted(files)[:80]))
+    try:
+        with open(os.path.join(project, "TODO.md"), encoding="utf-8", errors="replace") as fh:
+            done = re.findall(r"^- \[[xX]\]\s*(.+)$", fh.read(), re.M)
+        if done:
+            parts.append("Finished TODO items (newest last):\n" + "\n".join("- " + d[:140] for d in done[-25:]))
+    except OSError:
+        pass
+    return "\n\n".join(parts)[:9000]
+
+
+def suggest(project, user="the user"):
+    """Asks the model for goal and checklist ideas. Returns {'goals': [...], 'checks': [...], 'secs': n}."""
+    import json
+    import backend
+    msgs = [{"role": "system", "content": SUGGEST_PROMPT.format(name=os.path.basename(project), you=user)},
+            {"role": "user", "content": _project_summary(project) or "(an empty new project)"}]
+    t0 = time.time()
+    with urllib.request.urlopen(backend.chat_request(msgs, 1200, 0.4), timeout=300) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    out = backend.strip_think((d.get("choices") or [{}])[0].get("message", {}).get("content") or "")
+    goals = [m.strip() for m in re.findall(r"^\s*GOAL:\s*(.+)$", out, re.M)][:4]
+    checks = [re.sub(r"^\s*(?:- \[[ xX]\]\s*|[-*]\s+|\d+[.)]\s+)", "", m).strip() for m in re.findall(r"^\s*CHECK:\s*(.+)$", out, re.M)]
+    return {"goals": goals, "checks": [c for c in checks if c][:16], "secs": round(time.time() - t0, 1)}

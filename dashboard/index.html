@@ -111,6 +111,12 @@ button:disabled{opacity:.5;cursor:default}
 .stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:3/2;max-height:78vh;margin:0 auto}
 .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);text-align:center;padding:20px}
+.goalSugBox{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px}
+.sugChips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.sugChip{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-size:12px;cursor:pointer;text-align:left;max-width:100%}
+.sugChip:hover{border-color:var(--accent,#5aa0ff)}
+.sugChip.used{opacity:.45;text-decoration:line-through;cursor:default}
+.sugChip.goalIdea{border-radius:8px}
 .pgStage{background:#0b0e16;border-radius:10px;padding:10px}
 .cmp{position:relative;max-width:960px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:8px;overflow:hidden;user-select:none}
 .cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
@@ -505,9 +511,16 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   <div class="card">
     <h2>🎯 Goal mode <span class="small" id="goalHint"></span></h2>
     <div class="small">Describe the finished project and list checks Qwen can test. When the TODO list runs out, Qwen reviews the project against the checks, ticks what passes, adds the next TODO items for the rest and keeps going until every check passes or a limit is reached. Saved as GOAL.md in the project.</div>
+    <div class="goalSugBox">
+      <div class="small"><b>Ideas to start from</b>: pick a template or let Qwen suggest from this project, then click any idea to use it. You can always type your own.</div>
+      <div class="btns" id="goalPresets" style="margin-top:6px"></div>
+      <div class="btns" style="margin-top:0"><button id="goalSuggest" title="Qwen reads this project (code map, README, finished TODO items) and suggests a goal and checks. Takes 10 to 60 seconds.">✨ Suggest from this project</button><span class="small" id="goalSugHint"></span></div>
+    </div>
     <label class="small" style="display:block;margin-top:10px">The goal: what should the finished project be like?</label>
+    <div class="sugChips" id="goalSugGoals"></div>
     <textarea id="goalText" rows="4" style="width:100%" placeholder="Example: A small notes app with tags, search and export that never loses data."></textarea>
     <label class="small" style="display:block;margin-top:8px">Checklist: one check per line. Each should be something Qwen can test or see.</label>
+    <div class="sugChips" id="goalSugChecks"></div>
     <textarea id="goalChecks" rows="8" style="width:100%" placeholder="Notes can be tagged and listed by tag&#10;Search finds notes by any word, ignoring case&#10;Export writes every note to a Markdown file&#10;All tests pass and the program runs with no errors"></textarea>
     <div class="btns">
       <label><input type="checkbox" id="goalOn"> Goal mode on</label>
@@ -1361,6 +1374,7 @@ async function loadGoal() {
   $('#goalStatus').innerHTML = n ? GOAL.checks.map(c => `<li class="${c.done ? 'done' : ''}"><span class="tx">${c.done ? '✅' : '⬜'} ${esc(c.text)}${c.note ? `<span class="nt">${esc(c.note)}</span>` : ''}</span></li>`).join('')
     : '<li>No checks yet. Write them on the left and press Save goal.</li>';
   $('#goalCyclesList').innerHTML = (GOAL.cycles || []).length ? 'Review cycles so far (newest last):<br>' + GOAL.cycles.map(esc).join('<br>') : 'No review cycles yet. Qwen reviews the goal each time the TODO list runs out.';
+  renderGoalSugs();
 }
 $('#goalSave').onclick = async () => {
   const checks = $('#goalChecks').value.split('\n').map(x => x.trim()).filter(Boolean);
@@ -1369,6 +1383,69 @@ $('#goalSave').onclick = async () => {
   toast(r.msg || (r.ok ? 'Saved.' : r.error === 'not found' ? 'Could not save: the dashboard server is older than this page. Close the dashboard window and start it again.' : 'Could not save.'), 9000); loadGoal();
 };
 $('#goalReload').onclick = loadGoal;
+// Goal ideas: templates by project type plus Qwen's own suggestions. Click a goal idea to use it, a check idea to add it.
+const GOAL_PRESETS = {
+  'RPG / roguelike': {goals: [
+      'A complete, polished turn-based RPG: start a new run, fight through 3 floors with a boss on each, collect items and upgrades, and win or lose, with no errors from start to finish.',
+      'A short, polished RPG demo: one dungeon floor, a boss fight and a clear win and lose ending.'],
+    checks: ['Title screen with New Game, Continue, Options and Quit', 'At least 3 playable heroes, each with a unique ability', '3 dungeon floors, each with 4+ rooms and a boss fight at the end',
+      'At least 8 enemy types plus 3 unique bosses', 'At least 10 items or potions, and an inventory screen to use them', 'A shop or rest room appears between floors',
+      'Upgrades can be earned during a run', 'Victory screen after the final boss and a game over screen on death, both return to the title',
+      'Save and load works mid-run (Continue resumes the same floor, HP and items)', 'Combat shows clear rolls or actions, damage numbers and HP bars',
+      'Sound effects for attacks, hits, healing and victory, plus background music', 'Options screen with volume and fullscreen toggle',
+      'Automated full-run test reaches the final boss with no errors', 'Runs at 60 FPS with no crashes in a 10-minute play-through', 'All tests pass']},
+  'Racing / arcade': {goals: [
+      'A polished arcade racing game with 5 tracks, AI opponents, a championship cup, lap timing and best times, playable start to finish with no errors.'],
+    checks: ['Title screen with Race, Cup, Options and Quit', 'At least 5 tracks with different layouts', 'At least 3 AI opponents that finish races on every track',
+      'Lap counter, position and lap times shown during a race', 'Results screen with times and positions after each race', 'A cup mode over all tracks with points and a winner screen',
+      'Best times are saved and shown', 'Sound effects for engine, collisions and countdown, plus music', 'Pause menu with resume and quit',
+      'Automated test drives a full race on every track with no errors', 'Runs at 60 FPS with no crashes', 'All tests pass']},
+  'Platformer': {goals: ['A polished 2D platformer with 10 levels, enemies, collectibles and a boss, playable start to finish with no errors.'],
+    checks: ['Title screen with Play, Options and Quit', 'At least 10 levels that can each be completed', 'Running, jumping and wall or double jump feel responsive',
+      'At least 5 enemy types', 'Collectibles with a counter on screen', 'Checkpoints and respawn after death', 'A boss level at the end',
+      'Level select that remembers progress', 'Sound effects and music', 'Automated test completes the first level with no errors', 'Runs at 60 FPS', 'All tests pass']},
+  'Web app': {goals: ['A polished, responsive web app that does its main job end to end, with clear errors, saved data and no console errors.'],
+    checks: ['The main page loads with no console errors', 'The main task can be done start to finish', 'Data is saved and still there after a reload',
+      'Works on a phone-sized screen (375 px wide)', 'Forms show clear error messages for bad input', 'Loading states are shown for slow actions',
+      'Keyboard navigation works for the main screens', 'An automated browser test covers the main flow', 'All tests pass']},
+  'Tool / script': {goals: ['A reliable, well-documented command-line tool that handles its main tasks, bad input and large files without crashing.'],
+    checks: ['--help explains every option', 'The main command works on the sample input', 'Bad input gives a clear error and a non-zero exit code',
+      'Handles an empty input and a large input', 'README has install and usage examples', 'Unit tests cover the main functions', 'All tests pass']},
+};
+let GOAL_SUG = {goals: [], checks: []};
+function goalCheckLines() { return $('#goalChecks').value.split('\n').map(x => x.trim()).filter(Boolean); }
+function renderGoalSugs() {
+  const have = new Set(goalCheckLines().map(x => x.toLowerCase())), cur = $('#goalText').value.trim();
+  $('#goalSugGoals').innerHTML = GOAL_SUG.goals.map((g, i) => `<button class="sugChip goalIdea ${g === cur ? 'used' : ''}" data-g="${i}" title="Use this as the goal">🎯 ${esc(g)}</button>`).join('');
+  const rest = GOAL_SUG.checks.map((c, i) => ({c, i}));
+  $('#goalSugChecks').innerHTML = rest.length ? rest.map(({c, i}) => `<button class="sugChip ${have.has(c.toLowerCase()) ? 'used' : ''}" data-c="${i}" title="Add this check">＋ ${esc(c)}</button>`).join('') +
+    `<button class="sugChip" data-all="1" title="Add every suggested check that is not in the list yet">＋ Add all</button>` : '';
+}
+function setGoalSugs(goals, checks, label) { GOAL_SUG = {goals: goals || [], checks: checks || []}; $('#goalSugHint').textContent = label || ''; renderGoalSugs(); }
+$('#goalPresets').innerHTML = Object.keys(GOAL_PRESETS).map(k => `<button data-preset="${esc(k)}">${esc(k)}</button>`).join('');
+$('#goalPresets').addEventListener('click', e => { const k = e.target.dataset.preset; if (!k) return; const P = GOAL_PRESETS[k]; setGoalSugs(P.goals, P.checks, `Template: ${k}. Click ideas below the goal and checklist boxes.`); });
+$('#goalSugGoals').addEventListener('click', e => {
+  const i = e.target.closest('[data-g]'); if (!i) return; const g = GOAL_SUG.goals[+i.dataset.g];
+  const cur = $('#goalText').value.trim(); if (cur && cur !== g && !confirm('Replace the goal you have typed with this idea?')) return;
+  $('#goalText').value = g; renderGoalSugs();
+});
+$('#goalSugChecks').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.classList.contains('used')) return;
+  const lines = goalCheckLines(), have = new Set(lines.map(x => x.toLowerCase()));
+  const add = b.dataset.all ? GOAL_SUG.checks.filter(c => !have.has(c.toLowerCase())) : [GOAL_SUG.checks[+b.dataset.c]];
+  $('#goalChecks').value = lines.concat(add).join('\n'); renderGoalSugs();
+  toast(add.length > 1 ? `Added ${add.length} checks. Press Save goal to keep them.` : 'Added. Press Save goal to keep it.', 4000);
+});
+$('#goalChecks').addEventListener('input', renderGoalSugs); $('#goalText').addEventListener('input', renderGoalSugs);
+$('#goalSuggest').onclick = async () => {
+  if (SYS && SYS.loop && !confirm('Qwen is working on the TODO list. Asking pauses that work for about 10 to 60 seconds while it answers. Ask anyway?')) return;
+  const b = $('#goalSuggest'); b.disabled = true; b.textContent = '✨ Qwen is thinking…';
+  let r; try { r = await post('/api/goal_suggest', {}); } catch (e) { r = {ok: false, msg: 'Could not reach the dashboard.'}; }
+  b.disabled = false; b.textContent = '✨ Suggest again';
+  if (!r.ok) return toast(r.error === 'not found' ? 'The dashboard server is older than this page. Close the dashboard window and start it again.' : (r.msg || 'Qwen gave no ideas back.'), 9000);
+  if (!r.goals.length && !r.checks.length) return toast('Qwen gave no usable ideas. Try again, or pick a template.', 8000);
+  setGoalSugs(r.goals, r.checks, `Qwen's ideas for this project (${r.secs}s). Click to use them.`);
+};
 setInterval(() => { const a = document.activeElement; if (VIEW === 'goal' && !(a && a.closest && a.closest('#v-goal') && /INPUT|TEXTAREA/.test(a.tagName))) loadGoal(); }, 15000);
 
 // ---------------------------------------------------------------- TODO editor

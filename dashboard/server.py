@@ -1275,6 +1275,11 @@ class H(BaseHTTPRequestHandler):
             if ok:
                 control.note("GitHub: " + msg)
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/goal_suggest":
+            try:
+                return self.send(200, dict(goal.suggest(p.path, settings.user_name()), ok=True))
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"ok": False, "msg": "Qwen could not answer: %s" % e})
         if u.path == "/api/goal":
             try:
                 goal.write(p.path, body.get("goal", ""), body.get("checks") or [], body.get("settings") or {}, control.BACKUPS)
