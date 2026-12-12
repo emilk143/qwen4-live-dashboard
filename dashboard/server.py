@@ -90,6 +90,7 @@ class Project:
         self.feed = []          # recent log lines: {t, kind, text}
         self.rounds = []        # parsed rounds
         self.run_state = "unknown"
+        self.goal = None        # goal mode: {cycle, max, checks, passing, added, phase: reviewing|planning|working|reached|limit|stopped, since}
         self.last_marker = ""
         self.last_marker_ts = None
         self.cache = {}
@@ -123,6 +124,8 @@ class Project:
 
     def _add(self, e):
         e["r"] = self.rounds[-1]["round"] if self.rounds else 0
+        if self.goal and self.goal["phase"] in ("reviewing", "planning"):
+            e["g"] = self.goal["cycle"]   # goal review output (no round of its own)
         e["n"] = len(self.rounds)
         self.feed.append(e)
 
@@ -149,9 +152,31 @@ class Project:
                                     "why": "", "mins": None,
                                     "work_start": ts if int(rm.group(2)) > 1 else None})
                 kind = "round"
+            if rm and self.goal and self.goal["phase"] in ("planning", "working"):
+                self.goal["phase"] = "working"
+                self.rounds[-1]["goal_cycle"] = self.goal["cycle"]
+            gm = re.match(r"Goal review (\d+) of up to (\d+).*?\((\d+) checks\)", s)
+            if gm:
+                old = self.goal or {}
+                self.goal = {"cycle": int(gm.group(1)), "max": int(gm.group(2)), "checks": int(gm.group(3)),
+                             "passing": old.get("passing"), "added": 0, "phase": "reviewing", "since": ts}
+                kind = "goal"
+            elif s.startswith("goal review:") and self.goal:
+                kind = "goal"
+                pm = re.match(r"goal review: (\d+) of (\d+) checks pass", s)
+                am = re.match(r"goal review: added (\d+) new items", s)
+                if pm:
+                    self.goal.update(passing=int(pm.group(1)), checks=int(pm.group(2)), phase="planning")
+                elif am:
+                    self.goal.update(added=int(am.group(1)), phase="working")
+            elif s.startswith("STOPPED: Goal reached") and self.goal:
+                self.goal.update(phase="reached", passing=self.goal["checks"])
+            elif s.startswith("STOPPED: goal mode") and self.goal:
+                self.goal["phase"] = "limit" if "limit" in s else "stopped"
             r = self.rounds[-1] if self.rounds else None
             if s.startswith("=== Run started"):
                 self.run_state = "running"
+                self.goal = None
             elif s.startswith("=== Run ended") or s.startswith("STOPPED") or s.startswith("All TODO items"):
                 self.run_state = "ended"
                 kind = "stop" if s.startswith("STOPPED") else "loop"
@@ -631,6 +656,18 @@ def log_watcher():
 
 
 # ------------------------------------------------------------------ state
+def goal_view(p):
+    """Goal mode as the loop reports it, plus how many GOAL.md checks are ticked (before the first review result)."""
+    g = dict(p.goal) if p.goal else None
+    if g and g.get("passing") is None:
+        try:
+            n = sum(1 for c in goal.read(p.path)["checks"] if c.get("done"))
+            g["passing"] = n or None   # 0 ticked before the first review just means "not reviewed yet"
+        except Exception:  # noqa: BLE001
+            pass
+    return g
+
+
 def state(p):
     with lock:
         p.update_log()
@@ -653,7 +690,7 @@ def state(p):
             last_lesson = max(nums, key=lambda x: int(x[0]))
             last_lesson = "%s. %s" % last_lesson
     return {"project": p.path, "name": p.name, "projects": list_projects(), "todo": p.todo(), "rounds": rounds,
-            "current": cur, "run_state": p.run_state, "log_age": log_age, "feed": feed, "plan": plan,
+            "current": cur, "run_state": p.run_state, "goal": goal_view(p), "log_age": log_age, "feed": feed, "plan": plan,
             "retry_note": retry, "last_lesson": last_lesson, "lesson_count": len(re.findall(r"(?m)^\s*\d+\.\s", lessons or "")),
             "llama": llama_status(), "model": control.cached("model", 10, control.model_view), "version": settings.version(), "assistant": settings.assistant_name(), "snap": {k: v for k, v in p.snap.items() if k != "log"}, "now": time.time(),
             "server_started": STARTED,

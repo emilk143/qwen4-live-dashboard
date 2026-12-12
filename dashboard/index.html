@@ -177,6 +177,13 @@ pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0
 .fs-thinking .bubble circle{animation:pulse 1.4s infinite}.fs-thinking .bubble circle:nth-child(2){animation-delay:.2s}.fs-thinking .bubble circle:nth-child(3){animation-delay:.4s}
 .fs-happy .spark{animation:pulse .9s infinite}.fs-sleep .zz{animation:pulse 2.2s infinite}
 .fs-checking .glass{animation:sway 1.8s ease-in-out infinite}
+.fs-goal .glass{opacity:1;animation:sway 2.4s ease-in-out infinite}
+#goalPill{background:linear-gradient(90deg,#3a2a00,#4a3600);border-color:#c99a1e;color:#ffe08a}#goalPill b{color:#fff2c4}
+.goalBanner{display:none;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:linear-gradient(90deg,rgba(255,200,60,.16),rgba(255,200,60,.04));border:1px solid rgba(255,200,60,.45);color:#ffe7a3;font-weight:600}
+.goalBanner.on{display:block}.goalBanner .small{font-weight:400;color:#e9d9a8}
+.goalTag{display:inline-block;margin-right:6px;padding:0 6px;border-radius:8px;background:rgba(255,200,60,.18);color:#ffd76e;font-size:11px;font-weight:600;white-space:nowrap}
+li.sec.goalSec{color:#ffd76e}
+body.goalRev #phases,body.goalRev #plan,body.goalRev #planBar,body.goalRev #timeBar{opacity:.35}
 @keyframes sway{50%{transform:translate(-6px,-3px)}}
 .fs-offline .bob{filter:grayscale(1) brightness(.75)}
 #miniFace .prop,#miniFace .pbar{display:none}
@@ -274,6 +281,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   <select id="proj" title="Project"></select>
   <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="progress">Progress</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="goal">Goal</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
   <span class="pill" id="loopPill"><span class="dot"></span>Loop</span>
+  <span class="pill" id="goalPill" style="display:none" title="Goal mode: the TODO list is done, so Qwen checks the project against the goal and adds what is missing"></span>
   <span class="pill" id="qwenPill"><span class="dot"></span>Qwen</span>
   <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
   <span class="spacer"></span>
@@ -287,6 +295,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div class="progrid">
       <div>
         <div class="hero"><div class="heroface" id="heroFaceWrap" title="Qwen"></div><div style="flex:1;min-width:0">
+        <div class="goalBanner" id="goalBanner"></div>
         <h2>Current task <span id="tryInfo" class="pill"></span></h2>
         <div class="item" id="item">…</div>
         <div class="small" id="heroSay"></div></div></div>
@@ -675,6 +684,26 @@ async function pollState() {
 }
 function bar(el, frac, cls) { el.className = 'bar' + (cls ? ' ' + cls : ''); el.firstElementChild.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
 
+// ---- goal mode: after the TODO list runs out, Qwen reviews the project against GOAL.md and adds what is missing
+function goalNow() {
+  const G = S && S.goal; if (!G) return null;
+  if (S.run_state === 'running' && ['reviewing', 'planning', 'working'].includes(G.phase)) return G;
+  return null;
+}
+function goalCount(G) { return G.passing != null ? `${G.passing} of ${G.checks} checks passing` : `${G.checks} checks, first review running`; }
+function goalLine(G) {
+  if (G.phase === 'reviewing') return `Goal review ${G.cycle} of up to ${G.max}: checking the project against ${G.checks} checks`;
+  if (G.phase === 'planning') return `Goal review ${G.cycle}: ${goalCount(G)}. Choosing the next items…`;
+  return `Goal cycle ${G.cycle} of up to ${G.max}: working on ${G.added ? G.added + ' new item' + (G.added > 1 ? 's' : '') : 'the new items'} for the checks that don't pass yet`;
+}
+function renderGoal() {
+  const G = goalNow(), pill = $('#goalPill'), ban = $('#goalBanner');
+  document.body.classList.toggle('goalRev', !!(G && G.phase !== 'working'));
+  if (!G) { pill.style.display = 'none'; ban.classList.remove('on'); return; }
+  pill.style.display = ''; pill.innerHTML = `🎯 Goal mode: <b>${G.phase === 'working' ? 'cycle' : 'review'} ${G.cycle}/${G.max}</b> · ${esc(goalCount(G))}`;
+  ban.classList.add('on');
+  ban.innerHTML = `🎯 Goal mode · ${esc(goalCount(G))}<div class="small">${esc(goalLine(G))}. The TODO list was done, so Qwen keeps going until every goal check passes (limit ${G.max} cycles).</div>`;
+}
 function renderState() {
   // projects
   const sel = $('#proj');
@@ -700,9 +729,11 @@ function renderState() {
   // current task
   const T = S.todo, R = S.current;
   const sameItem = R && T.current && R.item && T.current.startsWith(R.item.replace(/\.\.\.$/, '').slice(0, 60));
-  $('#item').textContent = T.current || 'All TODO items are done 🎉';
+  const GN = goalNow(), reviewing = GN && GN.phase !== 'working';
+  $('#item').textContent = reviewing ? goalLine(GN) : (T.current || 'All TODO items are done 🎉');
   const running = R && R.result === 'running' && loopOn;
-  $('#tryInfo').textContent = R ? `try ${R.attempt} of ${S.limits.max_attempts} · round ${R.round}` : '';
+  $('#tryInfo').textContent = reviewing ? `🎯 goal review ${GN.cycle} of up to ${GN.max}` : R ? (R.goal_cycle ? `🎯 goal cycle ${R.goal_cycle} · ` : '') + `try ${R.attempt} of ${S.limits.max_attempts} · round ${R.round}` : '';
+  renderGoal();
   const order = ['planning', 'working', 'checking', 'learning', 'finishing'];
   const names = {planning: 'Plan', working: 'Code', checking: 'Check', learning: 'Lesson', finishing: R && R.result === 'failed' ? 'Undo' : 'Commit'};
   const ph = R ? R.phase : '';
@@ -1508,7 +1539,7 @@ async function loadTodo() {
   let sec = null, html = '';
   TODO.items.forEach((it, k) => {
     if (it.done && $('#hideDone').checked) return;
-    if (it.section !== sec) { sec = it.section; if (sec) html += `<li class="sec">${esc(sec)}</li>`; }
+    if (it.section !== sec) { sec = it.section; if (sec) html += `<li class="sec${/^Goal cycle/i.test(sec) ? ' goalSec' : ''}">${/^Goal cycle/i.test(sec) ? '🎯 ' : ''}${esc(sec)}</li>`; }
     const locked = running && k === curIdx;
     const st = itemStatus(it, k, wk);
     html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''} st-${st}" data-i="${k}">
@@ -1747,7 +1778,7 @@ async function loadLessons() {
 // ---- Qwen's face: a robot head with a glass visor; glowing eyes and mouth are drawn every frame so they can
 // blink, look around, change expression smoothly and move the mouth with the real voice.
 const FACE_IDS = ['miniFace', 'bigFace', 'heroFace'];
-const FACE_COL = {coding: '#5ee7ff', thinking: '#b79bff', checking: '#ffcf5c', learning: '#ffb35c', happy: '#6dffa8', sad: '#7fb2ff',
+const FACE_COL = {goal: '#ffd24a', coding: '#5ee7ff', thinking: '#b79bff', checking: '#ffcf5c', learning: '#ffb35c', happy: '#6dffa8', sad: '#7fb2ff',
   speaking: '#5ee7ff', sleep: '#7d8bb0', offline: '#5b6170'};
 function faceSVG(id) {
   return `<svg class="face" id="${id}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
@@ -1794,6 +1825,7 @@ function faceState() {
   if (!S || !S.llama || !S.llama.up) return 'offline';
   if (Date.now() < moodUntil && faceMood) return faceMood;
   const R = S.current;
+  const GN = goalNow(); if (GN && GN.phase !== 'working') return 'goal';
   if (!R || S.run_state !== 'running') return S.llama.busy ? 'thinking' : 'sleep';
   if (R.phase === 'planning' || R.phase === 'starting') return 'thinking';
   if (R.phase === 'checking') return 'checking';
@@ -1811,6 +1843,7 @@ const EXPR = {
   coding:   {open: .9, arc: 0, tilt: 0, smile: .15, w: 26, gy: 2},
   thinking: {open: .75, arc: 0, tilt: 0, smile: 0, w: 18, gx: 6, gy: -7, squintR: .35},
   checking: {open: .5, arc: 0, tilt: 0, smile: -.05, w: 20, gy: 3},
+  goal:     {open: .6, arc: 0, tilt: 0, smile: .2, w: 22, gx: -4, gy: 2},
   learning: {open: .7, arc: 0, tilt: 0, smile: .3, w: 22, gy: 6},
   happy:    {open: 1, arc: 1, tilt: 0, smile: 1, w: 36, gy: 0, cheek: .6},
   sad:      {open: .65, arc: 0, tilt: 1, smile: -.8, w: 24, gy: 4},
@@ -1881,7 +1914,7 @@ function faceFrame(t) {
 }
 requestAnimationFrame(faceFrame);
 FACE_IDS.forEach(id => { const el = document.getElementById(id); if (el) { el.style.cursor = 'pointer'; el.addEventListener('click', () => { faceMood = 'happy'; moodUntil = Date.now() + 2500; blinkT = 1; updateFace(); }); } });
-const SAYS = {offline: 'Qwen is offline.', sleep: 'Resting. The loop is not running.', thinking: 'Thinking…', coding: 'Writing code…', checking: 'Testing the change…',
+const SAYS = {goal: 'Checking the project against the goal…', offline: 'Qwen is offline.', sleep: 'Resting. The loop is not running.', thinking: 'Thinking…', coding: 'Writing code…', checking: 'Testing the change…',
   learning: 'Writing down a lesson…', happy: 'That one passed!', sad: 'That try failed. Learning from it…', speaking: ''};
 function updateFace() {
   const st = faceState(); faceStateNow = st;
@@ -1892,9 +1925,10 @@ function updateFace() {
     if (bar && T) bar.setAttribute('width', 84 * (T.done / Math.max(1, T.done + T.open)));
   }
   if (st !== 'speaking') $('#faceSay').textContent = SAYS[st] || '';
-  $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
+  $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' && st !== 'goal' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
   const T = S && S.todo;
-  document.title = `Qwen · ${({coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
+  const GT = goalNow();
+  document.title = (GT ? `🎯 Goal ${GT.phase === 'working' ? 'cycle' : 'review'} ${GT.cycle}/${GT.max} · ${GT.passing != null ? GT.passing + '/' + GT.checks + ' checks · ' : ''}` : '') + `Qwen · ${({goal: 'goal review', coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
 }
 
 // ---- speech out: one queue for everything, so Qwen never talks over himself
@@ -1966,12 +2000,25 @@ const shortItem = t => { t = (t || '').replace(/`/g, ''); const m = t.match(/^([
 
 // ---- spoken updates on loop events
 let lastEvt = null;
+let lastGoalEvt = null;
 function watchEvents() {
   if (!S) return;
-  const R = S.current; const key = R ? `${R.round}:${R.result}:${S.run_state}` : S.run_state;
-  if (lastEvt === null) { lastEvt = key; return; }
+  const R = S.current, G = S.goal;
+  const key = (R ? `${R.round}:${R.result}:${S.run_state}` : S.run_state) + (G ? `:g${G.cycle}:${G.phase}` : '');
+  if (lastEvt === null) { lastEvt = key; lastGoalEvt = G ? `${G.cycle}:${G.phase}` : ''; return; }
   if (key === lastEvt) return; lastEvt = key;
   let msg = '';
+  const gk = G ? `${G.cycle}:${G.phase}` : '';
+  if (G && gk !== lastGoalEvt) {
+    lastGoalEvt = gk;
+    if (G.phase === 'reviewing') msg = G.cycle === 1 ? `The TODO list is done, so I'm moving on to the goal: ${G.checks} checks, review 1 of up to ${G.max}. I'm checking the project against each one now.` : `Starting goal review ${G.cycle} of up to ${G.max}: checking the project against all ${G.checks} checks again.`;
+    else if (G.phase === 'planning') msg = `Goal review ${G.cycle}: ${G.passing} of ${G.checks} checks pass. I'm choosing what to do next for the rest.`;
+    else if (G.phase === 'working') msg = `I added ${G.added || 'some'} new item${G.added === 1 ? '' : 's'} to the TODO list for the goal checks that don't pass yet. Working on them now (goal cycle ${G.cycle}).`;
+    else if (G.phase === 'reached') { msg = `Goal reached! All ${G.checks} checks pass.`; faceMood = 'happy'; moodUntil = Date.now() + 30000; }
+    else if (G.phase === 'limit') msg = `Goal mode stopped at its limit with ${G.passing} of ${G.checks} checks passing. You can raise the limit in the Goal tab.`;
+    if (msg) { addMsg('sys', '🎯 ' + msg); if ($('#speakUpdates').checked && isSpeaker()) speak(msg); if (G.phase === 'reviewing' && G.cycle === 1) toast('🎯 ' + msg, 12000); return; }
+  }
+  if (G && G.phase === 'reviewing' && R && R.result !== 'running') return;   // the last TODO round, not news
   if (S.run_state !== 'running') msg = 'The TODO loop has stopped.';
   else if (R && R.result === 'running') msg = `Starting ${R.attempt > 1 ? 'try ' + R.attempt + ' of' : 'a new task'}: ${shortItem(R.item)}.`;
   else if (R && R.result === 'passed') { msg = `Done! ${shortItem(R.item)} passed in ${R.mins} minutes.`; faceMood = 'happy'; moodUntil = Date.now() + 25000; }
@@ -2009,10 +2056,10 @@ function renderWatch() {
   $('#wTimeBar i').style.width = $('#timeBar i').style.width; $('#wPlanBar i').style.width = $('#planBar i').style.width;
   $('#wTimeBar').className = $('#timeBar').className; $('#wPlanBar').className = $('#planBar').className;
   $('#wWhen').textContent = S.run_state === 'running' ? 'live · updates every 2 s' : 'the loop is stopped';
-  const labels = {edit: 'EDIT', cmd: 'RUN', read: 'READ', mcp: 'ART/SFX', tool: 'TOOL', say: 'SAYS', 'check-pass': 'CHECK ✓', 'check-fail': 'CHECK ✗', pass: 'PASSED', fail: 'FAILED', git: 'SAVED', loop: 'LOOP'};
-  const cur = S.current ? S.current.round : null;
-  const items = S.feed.filter(f => f.r === cur).slice(-40);
-  const key = cur + ':' + S.feed.length;
+  const labels = {edit: 'EDIT', cmd: 'RUN', read: 'READ', mcp: 'ART/SFX', tool: 'TOOL', say: 'SAYS', 'check-pass': 'CHECK ✓', 'check-fail': 'CHECK ✗', pass: 'PASSED', fail: 'FAILED', git: 'SAVED', loop: 'LOOP', goal: '🎯 GOAL'};
+  const cur = S.current ? S.current.round : null, GN = goalNow(), gr = GN && GN.phase !== 'working' ? GN.cycle : null;
+  const items = (gr ? S.feed.filter(f => f.g === gr) : S.feed.filter(f => f.r === cur && !f.g)).slice(-40);
+  const key = (gr ? 'g' + gr : cur) + ':' + S.feed.length;
   if (key !== wFeedKey) {
     wFeedKey = key;
     $('#wFeed').innerHTML = items.map(f => {
@@ -2068,7 +2115,7 @@ async function loadTalkTodo() {
   $('#talkLegend').innerHTML = legendHtml(T.items, wk);
   $('#talkTodoHint').textContent = `${T.items.length - open.length} done · ${open.length} to do` + (running ? ' · loop running' : ' · loop stopped');
   const wasOpen = $('#talkTodo .talkDone') && $('#talkTodo .talkDone').open;
-  $('#talkTodo').innerHTML = (open.length ? open.map((it, n) => `<li class="${it.k === cur ? 'cur' : ''} st-${itemStatus(it, it.k, wk)}" data-i="${it.k}">${sbox(itemStatus(it, it.k, wk))}<span>${esc(it.text)}</span>
+  $('#talkTodo').innerHTML = (open.length ? open.map((it, n) => `<li class="${it.k === cur ? 'cur' : ''} st-${itemStatus(it, it.k, wk)}" data-i="${it.k}">${sbox(itemStatus(it, it.k, wk))}<span>${/^Goal cycle/i.test(it.section || '') ? `<span class="goalTag" title="${esc(it.section)}">🎯 goal ${esc((it.section.match(/\d+/) || [''])[0])}</span>` : ''}${esc(it.text)}</span>
     <button data-t="here" title="Make Qwen start on this item">▶</button><button data-t="del" ${running && it.k === cur ? 'disabled title="Qwen is working on this one. Stop or restart first."' : 'title="Delete this item"'}>✕</button></li>`).join('')
     : '<li><span>Nothing left to do. Add a task above ("add a task: …").</span></li>') +
     (done.length ? `<li style="display:block;border:none;padding:0"><details class="talkDone" ${wasOpen ? 'open' : ''}><summary>Show the ${done.length} finished item${done.length > 1 ? 's' : ''} (newest last)</summary><ul class="talkTodo">` +

@@ -169,6 +169,8 @@ def check_events(p):
     stops = [f for f in p.feed if f["kind"] == "stop" or (f["kind"] == "loop" and f["text"].startswith(("=== Run ended", "All TODO items")))]
     for f in stops[-5:]:
         keyset.add(("stop", f["t"], f["text"][:80]))
+    for f in [f for f in p.feed if f["kind"] == "goal"][-5:]:
+        keyset.add(("goal", f["t"], f["text"][:120]))
     if p.path not in _seen["init"]:
         _seen["init"].add(p.path)
         _seen["notified"] |= {(p.path,) + k for k in keyset}
@@ -186,8 +188,19 @@ def check_events(p):
                 toast("✅ %s finished an item" % settings.assistant_name(), "%s — passed in %s min (%s)" % (short_item(r["item"]), r["mins"], p.name))
             else:
                 toast("❌ A try failed", "%s — %s" % (short_item(r["item"]), (r.get("why") or "")[:150]))
+        elif k[0] == "goal":
+            gm = re.match(r"Goal review (\d+) of up to (\d+).*?\((\d+) checks\)", k[2])
+            pm = re.match(r"goal review: (\d+) of (\d+) checks pass", k[2])
+            if gm and gm.group(1) == "1":
+                toast("🎯 TODO list done: moving on to the goal", "Goal review 1 of up to %s: checking %s against %s checks" % (gm.group(2), p.name, gm.group(3)))
+            elif gm:
+                toast("🎯 Goal review %s of up to %s" % (gm.group(1), gm.group(2)), "Checking %s against %s checks" % (p.name, gm.group(3)))
+            elif pm:
+                toast("🎯 Goal: %s of %s checks pass" % (pm.group(1), pm.group(2)), "The model adds the next items for the rest (%s)" % p.name)
         elif k[0] == "stop":
-            if k[2].startswith("STOPPED"):
+            if k[2].startswith("STOPPED: Goal reached"):
+                toast("🏆 Goal reached!", "Every goal check passes (%s)" % p.name)
+            elif k[2].startswith("STOPPED"):
                 toast("⏸ The TODO loop stopped — it may need you", k[2][9:200])
             elif k[2].startswith("All TODO items"):
                 toast("🎉 Every TODO item is done", p.name)

@@ -11,6 +11,9 @@ Update with `update.ps1` (or the Update button on the Control tab).
   split and the review box.
 - The breakdown prompt keeps each check on its item's line, one item per number.
 - Goal mode is on by default: a saved goal with checks is used unless you untick it ("goal_mode: off" in GOAL.md).
+- Goal mode is easy to see: a goal pill and Live banner (review N of up to M, checks passing), a gold face state,
+  a tab-title prefix, review output in Watch, a Talk message and spoken line, goal-cycle labels on items, and
+  notifications when the goal review starts, reports, and when the goal is reached.
 
 ## [1.8.0] - 2026-12-12
 
