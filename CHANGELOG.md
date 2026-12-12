@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.8.1] - unreleased
+## [1.8.1] - 2026-12-12
 
 - Tidier new tasks: command words like "add a task:" or "todo:" are removed, a "Check:" line or a wrapped sentence
   stays with its task, and a numbered list becomes one task per number. Used by the TODO Add box, Talk, Suggest
