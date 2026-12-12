@@ -1,0 +1,16 @@
+{
+  "id": "app_visual",
+  "icon": "📲",
+  "name": "App visuals",
+  "layer": "app",
+  "group": "visual",
+  "desc": "Design polish for apps, alongside the 3 visual passes.",
+  "cycles": 2,
+  "checks": [
+    "Icons come from one set with the same size and stroke everywhere",
+    "Every list, form and empty state follows the same style (screenshots saved for each)",
+    "Light and dark themes both work and keep contrast",
+    "The app has a proper icon and a splash or start screen",
+    "Long text, large numbers and translations do not break any layout"
+  ]
+}

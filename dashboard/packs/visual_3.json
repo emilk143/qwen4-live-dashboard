@@ -1,0 +1,18 @@
+{
+  "id": "visual_3",
+  "icon": "✨",
+  "name": "Visual pass 3: motion & feedback",
+  "layer": "core",
+  "group": "visual",
+  "desc": "Third pass (after pass 2): make it feel alive and responsive.",
+  "cycles": 1,
+  "checks": [
+    "Before/after screenshots of every main screen for this pass are saved in visual/pass3/before and visual/pass3/after, and VISUAL.md lists what changed on each screen",
+    "Visual pass 3: every interactive element has hover/focus and pressed states",
+    "Visual pass 3: screen and state changes use short transitions (150 to 400 ms) instead of hard cuts",
+    "Visual pass 3: actions get visible feedback within 100 ms (highlight, sound, particle or message)",
+    "Visual pass 3: loading or waiting moments show progress instead of a frozen screen",
+    "Visual pass 3: motion respects a reduce-motion setting where the platform has one"
+  ],
+  "pass": 3
+}

@@ -1,0 +1,16 @@
+{
+  "id": "game_visual",
+  "icon": "🕹",
+  "name": "Game visuals",
+  "layer": "game",
+  "group": "visual",
+  "desc": "Art and readability for games, alongside the 3 visual passes.",
+  "cycles": 2,
+  "checks": [
+    "All sprites, tiles and UI share one art style, palette and pixel scale (no mixed resolutions or blurry scaling)",
+    "The player, enemies, pickups and hazards are each readable at a glance (distinct colour or silhouette), checked on a screenshot",
+    "The HUD shows health, score/resources and key info without covering the action",
+    "Backgrounds have depth (layers, parallax or lighting) and stay darker or calmer than the playable objects",
+    "Hit, death, pickup and level-up each have a visual effect (flash, particles or animation)"
+  ]
+}

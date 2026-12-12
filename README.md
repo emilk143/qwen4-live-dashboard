@@ -191,7 +191,8 @@ check passes (and your `check_command`, if you set one) or a limit is reached.
 ## Refine & Polish
 
 The **Goal** tab has ready-made check packs for making a product solid: bug hunt, performance, code quality, tests,
-security basics and release readiness, plus add-ons for games, websites, apps and APIs. Pick packs or single checks
+security basics and release readiness, plus add-ons for games, websites, apps and APIs. A separate **Visual refinement** set runs
+three passes in order (layout, then colour/type/spacing, then motion and feedback), with before/after screenshots. Pick packs or single checks
 (or let the model suggest some) and they are added to `GOAL.md`, so goal mode works through them. Packs are JSON files
 in `dashboard/packs/`: add your own the same way.
 

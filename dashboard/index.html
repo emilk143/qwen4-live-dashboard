@@ -227,6 +227,7 @@ details.gEdit>summary{cursor:pointer;font-weight:600;padding:4px 0}
 #v-goal .pk details summary{cursor:pointer;font-size:12px;color:#9fb3d1;margin-top:4px;list-style:none}
 #v-goal .pk details summary::-webkit-details-marker{display:none}
 #v-goal .pk details[open] summary{margin-bottom:4px}
+.pkSec{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;padding-bottom:4px;border-bottom:1px solid var(--line)}.pkSec b{font-size:14px}
 .pkBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;position:sticky;bottom:0;background:var(--panel);padding:8px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes workPulse{50%{box-shadow:0 0 0 4px rgba(94,231,255,.18)}}
@@ -1662,14 +1663,17 @@ function renderPacks() {
   const T = PK.types[PK_TYPE] || 'every type';
   $('#pkWhy').textContent = `Detected: ${PK.types[PK.type]} (${PK.why}). Showing the universal packs plus the ${PK_TYPE === 'all' ? 'add-ons for every type' : T + ' add-ons'}. Tick whole packs or single checks, then add them to the goal: Qwen works through them in goal mode.`;
   const show = PK.packs.filter(p => p.layer === 'core' || PK_TYPE === 'all' || p.layer === PK_TYPE);
-  $('#pkGrid').innerHTML = show.map(p => {
+  const card = p => {
     const keys = p.checks.map((c, i) => p.id + ':' + i), free = keys.filter((k, i) => !p.have[i]);
     const all = free.length && free.every(k => PK_SEL.has(k)), some = free.some(k => PK_SEL.has(k)), why = PK_PICKS[p.id];
     return `<div class="pk ${some ? 'sel' : ''} ${why ? 'sug' : ''}"><h3><label><input type="checkbox" data-pk="${p.id}" ${all ? 'checked' : ''} ${free.length ? '' : 'disabled'}>${p.icon} ${esc(p.name)}</label>
-      <span class="tag">${p.layer === 'core' ? 'any product' : esc(PK.types[p.layer] || p.layer)}</span><span class="tag" title="Rough number of goal cycles">~${p.cycles} cycle${p.cycles > 1 ? 's' : ''}</span></h3>
+      <span class="tag">${p.layer === 'core' ? 'any product' : esc(PK.types[p.layer] || p.layer)}</span>${p.pass ? `<span class="tag q">pass ${p.pass} of 3</span>` : ''}<span class="tag" title="Rough number of goal cycles">~${p.cycles} cycle${p.cycles > 1 ? 's' : ''}</span></h3>
       ${why != null ? `<div class="d"><span class="tag q">🧠 Qwen suggests</span> ${esc(why)}</div>` : ''}<div class="d">${esc(p.desc)}</div>
       <details ${some || why != null || PK_OPEN.has(p.id) ? 'open' : ''} data-pko="${p.id}"><summary>▸ ${p.checks.length} checks${p.have.some(Boolean) ? ` · ${p.have.filter(Boolean).length} in the goal` : ''}${some ? ` · ${free.filter(k => PK_SEL.has(k)).length} picked` : ''}</summary><ul>${p.checks.map((c, i) => `<li class="${p.have[i] ? 'have' : ''}"><label><input type="checkbox" data-pkc="${p.id}:${i}" ${p.have[i] ? 'checked disabled' : PK_SEL.has(p.id + ':' + i) ? 'checked' : ''}>${esc(c)}${p.have[i] ? ' <span class="tag">in the goal</span>' : ''}</label></li>`).join('')}</ul></details></div>`;
-  }).join('');
+  };
+  const vis = show.filter(p => p.group === 'visual'), rest = show.filter(p => p.group !== 'visual');
+  $('#pkGrid').innerHTML = `<div class="pkSec"><b>🛠 Quality packs</b><span class="small">find and fix bugs, speed, code, tests, security, release</span></div>` + rest.map(card).join('') +
+    `<div class="pkSec"><b>🎨 Visual refinement</b><span class="small">three passes in order (layout → colour, type &amp; spacing → motion &amp; feedback), each with before/after screenshots Qwen compares (saved in the project's visual folder).</span><span class="spacer"></span><button id="pkAllVisual">Pick all visual passes</button></div>` + vis.map(card).join('');
   const n = PK_SEL.size, packsN = new Set([...PK_SEL].map(k => k.split(':')[0])).size;
   const cyc = PK.packs.filter(p => [...PK_SEL].some(k => k.startsWith(p.id + ':'))).reduce((a, p) => a + p.cycles, 0);
   $('#pkAdd').disabled = !n; $('#pkAdd').textContent = n ? `Add ${n} check${n > 1 ? 's' : ''} to the goal` : 'Add to the goal';
@@ -1682,6 +1686,11 @@ $('#pkGrid').addEventListener('change', e => {
   const d = e.target.dataset;
   if (d.pk) { const p = PK.packs.find(x => x.id === d.pk); p.checks.forEach((c, i) => { if (!p.have[i]) e.target.checked ? PK_SEL.add(p.id + ':' + i) : PK_SEL.delete(p.id + ':' + i); }); }
   if (d.pkc) e.target.checked ? PK_SEL.add(d.pkc) : PK_SEL.delete(d.pkc);
+  renderPacks();
+});
+$('#pkGrid').addEventListener('click', e => {
+  if (e.target.id !== 'pkAllVisual') return;
+  PK.packs.filter(p => p.group === 'visual' && (p.layer === 'core' || p.layer === PK_TYPE || PK_TYPE === 'all')).forEach(p => p.checks.forEach((c, i) => { if (!p.have[i]) PK_SEL.add(p.id + ':' + i); }));
   renderPacks();
 });
 $('#pkClear').onclick = () => { PK_SEL.clear(); PK_PICKS = {}; renderPacks(); };

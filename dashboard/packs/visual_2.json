@@ -1,0 +1,17 @@
+{
+  "id": "visual_2",
+  "icon": "🖌",
+  "name": "Visual pass 2: colour, type & spacing",
+  "layer": "core",
+  "group": "visual",
+  "desc": "Second pass (after pass 1): refine the look itself.",
+  "cycles": 1,
+  "checks": [
+    "Before/after screenshots of every main screen for this pass are saved in visual/pass2/before and visual/pass2/after, and VISUAL.md lists what changed on each screen",
+    "Visual pass 2: a limited colour palette (about 5 to 8 colours) with clear contrast; text meets WCAG AA contrast (4.5:1), checked by a script",
+    "Visual pass 2: a clear type scale (title, heading, body, small) with no more than 2 font families",
+    "Visual pass 2: spacing follows a fixed step (for example 4 or 8 px multiples), and related items are grouped closer than unrelated ones",
+    "Visual pass 2: the most important element on each screen stands out first (size, colour or position), noted per screen in VISUAL.md"
+  ],
+  "pass": 2
+}

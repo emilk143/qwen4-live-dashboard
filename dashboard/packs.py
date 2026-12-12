@@ -25,7 +25,8 @@ def load():
             except (OSError, ValueError):
                 pass
     order = ["core"] + list(TYPES)
-    out.sort(key=lambda p: (order.index(p.get("layer")) if p.get("layer") in order else 99))
+    out.sort(key=lambda p: (p.get("group") == "visual", p.get("pass") or 9,
+                            order.index(p.get("layer")) if p.get("layer") in order else 99))
     return out
 
 

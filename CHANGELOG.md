@@ -10,6 +10,9 @@ Refine & Polish packs
 - New packs/ folder with 19 ready-made goal check packs: 6 for any product (Bug hunt, Performance, Code quality,
   Tests, Security basics, Release ready) plus add-ons for games, websites, apps and APIs. Adding a pack is adding a
   JSON file.
+- Visual refinement packs: three passes in order (consistency & layout, then colour, type & spacing, then motion &
+  feedback) with before/after screenshots the model compares, plus visual add-ons for games, websites and apps.
+  They have their own section on the card with a "Pick all visual passes" button. 25 packs in all.
 - A Refine & Polish card on the Goal tab detects what kind of product the project is, shows the packs that fit
   (or all of them), lets you tick checks or whole packs, marks checks the goal already has, and adds them to
   GOAL.md (duplicates skipped; a goal with goal mode on is made if there is none). "Suggest packs for this project"

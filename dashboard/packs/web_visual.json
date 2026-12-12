@@ -1,0 +1,16 @@
+{
+  "id": "web_visual",
+  "icon": "🖼",
+  "name": "Website visuals",
+  "layer": "website",
+  "group": "visual",
+  "desc": "Design polish for websites, alongside the 3 visual passes.",
+  "cycles": 2,
+  "checks": [
+    "Pages look right at 375, 768 and 1440 px wide (screenshots saved for each)",
+    "The first screen (hero) says what the site is in one line with one clear main button",
+    "Images have consistent aspect ratios, rounded corners or framing, and no stretching",
+    "There is a dark mode or the colours follow the system setting, with both checked for contrast",
+    "Icons come from one set and match the text size and colour"
+  ]
+}

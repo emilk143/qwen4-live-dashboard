@@ -1,0 +1,17 @@
+{
+  "id": "visual_1",
+  "icon": "🎨",
+  "name": "Visual pass 1: consistency & layout",
+  "layer": "core",
+  "group": "visual",
+  "desc": "First pass: make every screen follow the same structure before polishing details.",
+  "cycles": 1,
+  "checks": [
+    "Before/after screenshots of every main screen for this pass are saved in visual/pass1/before and visual/pass1/after, and VISUAL.md lists what changed on each screen",
+    "Visual pass 1: one shared style file or module defines the colours, fonts, sizes and spacing every screen uses (no stray hard-coded values)",
+    "Visual pass 1: every screen uses the same layout grid, margins and alignment, and nothing overlaps or is cut off at the default size",
+    "Visual pass 1: titles, buttons and panels look the same wherever they appear (one component or helper each)",
+    "Visual pass 1: the screen sizes or window sizes the product supports each have a screenshot with no layout breakage"
+  ],
+  "pass": 1
+}
