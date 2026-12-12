@@ -263,12 +263,12 @@ function Save-Success([string]$Item) {
 # Nothing is deleted: a patch of the try and every new file are moved to _scratch\rejected\<time>.
 function Undo-FailedTry([string]$Label) {
   $dest = Join-Path $rejectedRoot ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $Label)
-  $changed = @(Invoke-Git diff --name-only HEAD | Where-Object { $_ -and $_ -ne 'TODO.md' })
-  $new = @(Invoke-Git ls-files --others --exclude-standard | Where-Object { $_ })
+  $changed = @(Invoke-Git diff --name-only HEAD | Where-Object { $_ -and $_ -ne 'TODO.md' -and $_ -ne 'GOAL.md' })
+  $new = @(Invoke-Git ls-files --others --exclude-standard | Where-Object { $_ -and $_ -ne 'GOAL.md' })   # GOAL.md is the user's, never moved
   if ($changed.Count -eq 0 -and $new.Count -eq 0) { Write-Log '  git: nothing to undo'; return }
   New-Item -ItemType Directory -Force $dest | Out-Null
   if ($changed.Count -gt 0) {
-    $patch = Invoke-Git diff HEAD -- . ':(exclude)TODO.md'
+    $patch = Invoke-Git diff HEAD -- . ':(exclude)TODO.md' ':(exclude)GOAL.md'
     [System.IO.File]::WriteAllLines((Join-Path $dest 'failed-try.patch'), [string[]]$patch, [System.Text.Encoding]::UTF8)
     Invoke-Git checkout HEAD -- @changed | Out-Null
   }

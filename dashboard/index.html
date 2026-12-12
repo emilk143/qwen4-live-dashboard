@@ -1366,7 +1366,7 @@ $('#goalSave').onclick = async () => {
   const checks = $('#goalChecks').value.split('\n').map(x => x.trim()).filter(Boolean);
   if ($('#goalOn').checked && !checks.length) return toast('Add at least one check before turning goal mode on.');
   const r = await post('/api/goal', {goal: $('#goalText').value, checks, settings: {goal_mode: $('#goalOn').checked ? 'on' : 'off', max_cycles: +$('#goalCycles').value || 10, max_hours: +$('#goalHours').value || 12}});
-  toast(r.msg || (r.ok ? 'Saved.' : 'Could not save.'), 6000); loadGoal();
+  toast(r.msg || (r.ok ? 'Saved.' : r.error === 'not found' ? 'Could not save: the dashboard server is older than this page. Close the dashboard window and start it again.' : 'Could not save.'), 9000); loadGoal();
 };
 $('#goalReload').onclick = loadGoal;
 setInterval(() => { const a = document.activeElement; if (VIEW === 'goal' && !(a && a.closest && a.closest('#v-goal') && /INPUT|TEXTAREA/.test(a.tagName))) loadGoal(); }, 15000);

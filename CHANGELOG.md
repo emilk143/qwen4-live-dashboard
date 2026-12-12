@@ -4,6 +4,11 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.6.1] - unreleased
+
+- A failed try no longer touches GOAL.md: undoing a try restores and moves only the model's own changes.
+- Save goal says when the dashboard server is older than the page (restart it) instead of a bare "Could not save".
+
 ## [1.6.0] - 2026-12-12
 
 - Goal mode (new Goal tab): describe the finished project and list checks the model can test. When the TODO list
