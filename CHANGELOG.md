@@ -22,6 +22,14 @@ TODO loop
 - The lessons file may grow to 30,000 characters (new lessons were being rejected at 12,000).
 - When the loop script is updated (for example by update.ps1), a running loop restarts into the new version between
   items, if the new script parses cleanly.
+- tools/qtest.py: a headless test helper for pygame projects (scripted keys, mouse, fixed time step, screenshots,
+  pixel checks, a hard time limit). The loop copies it into pygame projects that don't have it (loop.add_qtest, on by
+  default) and points the model to it instead of one-off probe scripts.
+- Items that obviously have several parts (a)/(b), 1./2., a chain of arrows, or very long) are split before their
+  first try; the model may answer KEEP if it is one small change after all.
+- Lessons cleanup: when the lessons pass 28 entries or 10,000 characters (at most once a day), or when you press
+  "Clean up lessons now" on the Lessons tab, the model merges and trims them between items. The header is kept word
+  for word, the old file is backed up in lessons\backups, and a result that doesn't look like a lessons list is thrown away.
 
 ## [1.6.2] - 2026-12-12
 

@@ -556,7 +556,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 </section>
 
 <section class="view ctl" id="v-lessons" style="grid-template-columns:1.2fr 1fr">
-  <div class="card"><h2>Lessons Qwen has learned <span class="spacer"></span><button data-open="lessons">Open folder</button></h2><pre class="out" id="lessonsAll"></pre></div>
+  <div class="card"><h2>Lessons Qwen has learned <span class="spacer"></span><button id="lessonsClean" title="Qwen merges and trims the lessons before the next TODO item. The old file is backed up first.">🧹 Clean up lessons now</button><button data-open="lessons">Open folder</button></h2><pre class="out" id="lessonsAll"></pre></div>
   <div class="card"><h2>Retry note</h2><pre class="out" id="retryAll"></pre><h2 style="margin-top:12px">Last task it learned from</h2><pre class="out" id="lastTask" style="max-height:360px"></pre></div>
 </section>
 
@@ -1704,6 +1704,7 @@ $('#npCreate').onclick = async () => {
   if (!r.ok) return toast(r.msg); toast('Created ' + r.path); $('#npName').value = $('#npFirst').value = '';
   lastFeedKey = lastLiveKey = artKey = ''; selRender = null; await pollState(); loadProjects();
 };
+$('#lessonsClean').onclick = async () => { if (!confirm('Have Qwen merge and trim the lessons before the next TODO item? The current file is backed up first.')) return; const r = await post('/api/lessons/cleanup', {}); toast(r.msg || 'Could not ask for a cleanup.', 8000); };
 async function loadLessons() {
   const d = await get('/api/lessons');
   $('#lessonsAll').textContent = d.lessons || 'No lessons yet.'; $('#retryAll').textContent = d.retry || 'No retry note right now (one is written after a failed try).'; $('#lastTask').textContent = d.last_task || '';

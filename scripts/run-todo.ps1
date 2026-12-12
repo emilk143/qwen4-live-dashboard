@@ -166,6 +166,24 @@ function Write-CodeMap {
     if ($tracked.Count -gt 0) { Invoke-Git rm -q --cached -- @tracked | Out-Null; Invoke-Git commit -q -m 'Loop: stop tracking its own helper files' | Out-Null }
   }
 }
+# Ready-made headless test helper for pygame projects (tools\qtest.py): copied in once, then it belongs to the project.
+function Add-QTest {
+  $qt = Join-Path $Project 'qtest.py'; $qtSrc = Join-Path $root 'tools\qtest.py'
+  if ((Get-Opt 'add_qtest' $true) -and -not (Test-Path $qt) -and (Test-Path $qtSrc) -and (Get-ChildItem $Project -Recurse -File -Filter '*.py' -ErrorAction SilentlyContinue | Select-Object -First 200 | Select-String -Pattern '^\s*import pygame|^\s*from pygame' -List -Quiet)) {
+    Copy-Item $qtSrc $qt
+    if ($UseGit) { Invoke-Git add qtest.py | Out-Null; Invoke-Git commit -q -m 'Loop: add qtest.py (headless test helper)' -- qtest.py | Out-Null }
+    Write-Log '  added qtest.py, the ready-made headless test helper'
+  }
+}
+# An item that obviously has several parts (a/b/c, numbered steps, a chain of arrows, or very long) is split before its
+# first try instead of after two failures.
+function Test-MultiPart([string]$Item) {
+  if ((Get-SplitDepth $Item) -gt 0) { return $false }
+  if ($Item -match '\(a\).*\(b\)|(^|\s)a\).*\sb\)') { return $true }
+  if ($Item -match '(^|\s)1[.)]\s.*\s2[.)]\s') { return $true }
+  if (([regex]::Matches($Item, '→|->|=>')).Count -ge 3) { return $true }
+  return ($Item.Length -gt 420)
+}
 # How many times an item has already been broken down: "... (split)" = 1, "... (split 2)" = 2.
 function Get-SplitDepth([string]$Item) {
   if ($Item -match '\(split (\d+)\)\s*$') { return [int]$Matches[1] }
@@ -200,6 +218,7 @@ function Invoke-Split([string]$Item, [string]$Why) {
   $sp = "BREAK DOWN ONLY, do not change any code file and do not edit TODO.md. This TODO item needs to be broken into smaller items: $(ConvertTo-PromptText $Item) ### Why: $(ConvertTo-PromptText $Why) ### " +
     "Read .codemap.md and only the code you need. Then write the file .split.md in this folder with 2 to 4 lines, each starting with - and each ONE small change that one $tryMins-minute try can finish and test: " +
     'say which file or screen, what to change, and end with how to verify it (a test or a visible result). Put them in the order they must be done; together they must do everything the item asks, nothing more. ' +
+    "If the item is already ONE small change that one try can finish, write only the line: KEEP. " +
     "ONLY if the item does not fit this project or truly needs a decision from the user, write instead ONE line: 'NEEDS YOU: <why> | Try: <option 1> | Try: <option 2>'. End with a one-line summary."
   Invoke-ClineTask -Cwd $Project -Prompt $sp -Timeout $PlanTimeout -WatchRepeats $true
   if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s(TODO|\.split)\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'breakdown' } }
@@ -216,6 +235,45 @@ function Invoke-Split([string]$Item, [string]$Why) {
   if (Set-SplitItems $Item $parts) { return 'split' }
   return 'none'
 }
+# Lessons cleanup: when the lessons grow (or the dashboard asks), Qwen merges and trims them. The header and the
+# standing rules are kept word for word (Qwen only sees the numbered lessons), the old file is backed up, and the
+# result is only used when it still looks like a lessons list. At most once a day unless asked.
+function Invoke-LessonsCleanup {
+  if (-not (Test-Path $lessonsFile)) { return }
+  $flag = Join-Path $lessonsDir 'cleanup-now.flag'; $stampFile = Join-Path $lessonsDir 'last-cleanup.txt'
+  $all = [System.IO.File]::ReadAllLines($lessonsFile, [System.Text.Encoding]::UTF8)
+  $first = -1; for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i] -match '^1\.\s') { $first = $i; break } }
+  if ($first -lt 0) { return }
+  $head = $all[0..($first - 1)]; $body = $all[$first..($all.Count - 1)]
+  $count = @($body | Where-Object { $_ -match '^\d+\.\s' }).Count
+  $bodyLen = ($body -join "`n").Length
+  $asked = Test-Path $flag
+  $recent = (Test-Path $stampFile) -and ((Get-Date) - (Get-Item $stampFile).LastWriteTime).TotalHours -lt 24
+  if (-not $asked -and ($recent -or ($count -le 28 -and $bodyLen -le 10000))) { return }
+  if ($asked) { Remove-Item $flag -Force -ErrorAction SilentlyContinue }
+  Set-Content $stampFile (Get-Date -Format s)
+  $bak = Join-Path $lessonsDir 'backups'; New-Item -ItemType Directory -Force $bak | Out-Null
+  Copy-Item $lessonsFile (Join-Path $bak ("lessons-{0}.md" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) -Force
+  $work = Join-Path $lessonsDir 'cleanup.md'
+  [System.IO.File]::WriteAllLines($work, [string[]]$body, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Log "  lessons cleanup: $count lessons, asking the model to merge and trim them..."
+  $cp = 'LESSONS CLEANUP ONLY. cleanup.md in this folder is a numbered list of lessons a coding agent learned from failed tasks. ' +
+    'Rewrite cleanup.md as a tighter list: merge lessons that say the same thing, drop ones that are too specific to one old bug to help again, ' +
+    'shorten each to at most three sentences, keep every concrete command, file name or number that makes a lesson useful, keep the (Dec N) dates, ' +
+    'and number them 1, 2, 3... with at most 22 lessons, most useful first. Do not add new lessons. Edit only cleanup.md, do not run any commands, then end with a one-line summary.'
+  Invoke-ClineTask -Cwd $lessonsDir -Prompt $cp -Timeout 600 -WatchRepeats $false
+  $new = @(Get-Content $work -Encoding utf8)
+  $newCount = @($new | Where-Object { $_ -match '^\d+\.\s' }).Count
+  $newLen = ($new -join "`n").Length
+  Remove-Item $work -Force -ErrorAction SilentlyContinue
+  if ($newCount -lt 6 -or $newCount -gt 30 -or $newLen -lt ($bodyLen * 0.3) -or $newLen -gt $bodyLen) {
+    Write-Log "  lessons cleanup: the result did not look right ($newCount lessons); kept the old lessons"
+    return
+  }
+  [System.IO.File]::WriteAllLines($lessonsFile, [string[]]($head + $new), (New-Object System.Text.UTF8Encoding($false)))
+  Write-Log "  lessons cleanup: $count lessons became $newCount ($bodyLen -> $newLen characters); backup in lessons\backups"
+}
+
 function Test-ServerUp { (Test-Url "$serverUrl/health") -or (Test-Url "$serverUrl/v1/models") }
 # Waits (up to $Minutes) for the model server instead of giving up, e.g. while it restarts or switches mode.
 function Wait-ForServer([int]$Minutes = 20) {
@@ -602,8 +660,9 @@ function Invoke-GoalCycle {
 
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
 if ($UseGit) { Initialize-Git }
+Add-QTest
 $lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0; $script:runStart = Get-Date
-$script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false
+$script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false; $script:preSplit = @{}
 try {
   while ($round -lt $MaxRounds) {
     # The loop script was updated while running (for example by update.ps1): restart into the new version here,
@@ -617,6 +676,7 @@ try {
     }
     # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
     if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
+    if ($Learn) { Invoke-LessonsCleanup }
     $item = Get-NextItem
     if (-not $item) {
       $gr = "$(@(Invoke-GoalCycle)[-1])"   # last value only, in case a helper wrote to the pipeline
@@ -628,7 +688,17 @@ try {
       break
     }
 
-    if ($item -eq $lastItem) { $attempts++ } else { $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force } }
+    if ($item -eq $lastItem) { $attempts++ } else {
+      $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
+      if (-not $script:preSplit.ContainsKey($item) -and (Test-MultiPart $item)) {
+        $script:preSplit[$item] = $true
+        Write-Log "  this item has several parts; asking Qwen to split it before the first try..."
+        $r = Invoke-Split $item 'It has several parts. Split it up front so each part is one try.'
+        if ($r -eq 'split') { Write-Log '  split it up front; carrying on with the first part'; $lastItem = $null; continue }
+        if ($r -eq 'needs') { Write-Log "  parked: Qwen says this item needs you: $(Get-ShortText (Get-NeedsNote $item) 200)"; $lastItem = $null; continue }
+        Write-Log '  Qwen kept it as one item'
+      }
+    }
     if ($attempts -gt $MaxAttempts) {
       # A different approach: break the item down into smaller ones (up to $MaxSplitDepth levels), so the list keeps moving.
       $why = "$MaxAttempts tries failed. " + $(if (Test-Path $retryNote) { (Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ' } else { '' })
@@ -727,7 +797,8 @@ try {
 
     # ---- the work
     $prompt = "Open TODO.md in this folder. Read the notes at the top, then do ONLY this unchecked '- [ ]' item: $itemText ### " +
-      'Use .codemap.md in this folder to find the right files and functions (it has line numbers), and copy an existing test when you need a new one. '
+      'Use .codemap.md in this folder to find the right files and functions (it has line numbers), and copy an existing test when you need a new one. ' +
+      $(if (Test-Path (Join-Path $Project 'qtest.py')) { 'For anything you need to try in the running game (keys, frames, screenshots, pixels) use qtest.py in this folder (read its first 40 lines for the API) instead of writing probe scripts. ' } else { '' })
     if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
     if (Test-Path $planFile) { $prompt += 'A step plan for it is in .plan.md in this folder: follow it, step by step, and check each Done when line. ' }
     $prompt += "VERIFY, DON'T REBUILD: if this feature already exists (the plan starts with ALREADY DONE, or you find it in the code), do NOT build it again and do NOT write a new test harness for it. " +

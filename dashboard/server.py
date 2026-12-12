@@ -1275,6 +1275,11 @@ class H(BaseHTTPRequestHandler):
             if ok:
                 control.note("GitHub: " + msg)
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/lessons/cleanup":
+            os.makedirs(settings.LESSONS_DIR, exist_ok=True)
+            with open(os.path.join(settings.LESSONS_DIR, "cleanup-now.flag"), "w", encoding="utf-8") as fh:
+                fh.write(time.strftime("%Y-%m-%d %H:%M:%S"))
+            return self.send(200, {"ok": True, "msg": "The lessons will be cleaned up before the TODO loop's next item (a backup is kept in lessons\\backups)."})
         if u.path == "/api/goal_suggest":
             try:
                 return self.send(200, dict(goal.suggest(p.path, settings.user_name()), ok=True))
