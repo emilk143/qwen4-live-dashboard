@@ -1,0 +1,1170 @@
+"""Qwen Live Dashboard: a small local web server that shows (and controls) what a local Qwen 4 coding loop is doing.
+
+  python server.py                       (project from config.json)
+  python server.py --project "D:\\Projects\\My Game" --port 8765
+
+Only Python's standard library. Read-only toward the project: git runs with --no-optional-locks (never writes
+the index), files are read in one go and closed at once, and game snapshots run in a COPY of the project
+(in this folder's _work) at idle priority. Binds to 127.0.0.1 only.
+"""
+import argparse
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import settings  # noqa: E402
+import backend  # noqa: E402
+import control  # noqa: E402
+import extras  # noqa: E402
+import play  # noqa: E402
+import updates  # noqa: E402
+import setup_wizard  # noqa: E402
+import comfy  # noqa: E402
+CFG = settings.CFG
+SNAP_ROOT = settings.SNAP_ROOT
+WORK_ROOT = settings.WORK_ROOT
+NO_WINDOW = 0x08000000
+IDLE = 0x00000040
+BELOW_NORMAL = 0x00004000
+
+IMG = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+AUD = {".wav", ".ogg", ".mp3", ".flac", ".m4a"}
+VID = {".mp4", ".webm"}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", "build", ".venv", "venv"}
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+TS = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
+
+lock = threading.RLock()
+STARTED = time.time()
+
+
+def set_low_priority():
+    if os.name == "nt":
+        try:
+            import psutil
+            psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def read_bytes(path, limit=40 * 1024 * 1024):
+    with open(path, "rb") as fh:  # read in one go, close at once (never hold project files open)
+        return fh.read(limit)
+
+
+def read_text(path, limit=2 * 1024 * 1024):
+    try:
+        return read_bytes(path, limit).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def slug(p):
+    return re.sub(r"[^\w.-]+", "_", os.path.basename(os.path.normpath(p))) or "project"
+
+
+# ------------------------------------------------------------------ state per project
+class Project:
+    def __init__(self, path):
+        self.path = os.path.normpath(path)
+        self.name = os.path.basename(self.path)
+        self.log = os.path.join(self.path, "todo-run.log")
+        self.log_off = 0
+        self.feed = []          # recent log lines: {t, kind, text}
+        self.rounds = []        # parsed rounds
+        self.run_state = "unknown"
+        self.last_marker = ""
+        self.last_marker_ts = None
+        self.cache = {}
+        self.snap = {"running": False, "last": None, "last_try": 0, "last_key": None, "error": None, "log": ""}
+
+    # ---- log parsing (incremental)
+    def update_log(self):
+        try:
+            size = os.path.getsize(self.log)
+        except OSError:
+            return
+        if size < self.log_off:
+            self.log_off, self.feed, self.rounds = 0, [], []
+        if size == self.log_off:
+            return
+        start = self.log_off
+        if start == 0 and size > 3 * 1024 * 1024:
+            start = size - 3 * 1024 * 1024
+        with open(self.log, "rb") as fh:
+            fh.seek(start)
+            data = fh.read(size - start)
+        cut = data.rfind(b"\n")
+        if cut < 0:
+            return
+        data = data[: cut + 1]
+        self.log_off = start + len(data)
+        for raw in data.decode("utf-8", "replace").splitlines():
+            self._line(raw)
+        self.feed = self.feed[-600:]
+        self.rounds = self.rounds[-200:]
+
+    def _add(self, e):
+        e["r"] = self.rounds[-1]["round"] if self.rounds else 0
+        e["n"] = len(self.rounds)
+        self.feed.append(e)
+
+    def _line(self, raw):
+        raw = raw.lstrip("\ufeff")
+        if "\u0393" in raw:  # UTF-8 that went through the console as code page 437 ("ΓÇö" for a dash)
+            try:
+                raw = raw.encode("cp437").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+        line = ANSI.sub("", raw).replace("\u0393\u00c4\u2510", "\u23bf").replace("\u0393\u00c7\u00f6", "-").replace("\u0393\u00c7\u00ff", "'").rstrip()
+        if not line.strip():
+            return
+        m = TS.match(line)
+        if m:
+            ts, msg = m.group(1), m.group(2)
+            kind = "loop"
+            s = msg.strip()
+            rm = re.match(r"Round (\d+) \(attempt (\d+)\): (.*)$", s)
+            if rm:
+                self.rounds.append({"round": int(rm.group(1)), "attempt": int(rm.group(2)),
+                                    "item": rm.group(3).replace("  [no MCP]", ""), "start": ts,
+                                    "result": "running", "phase": "starting", "checks": [], "commit": None,
+                                    "why": "", "mins": None,
+                                    "work_start": ts if int(rm.group(2)) > 1 else None})
+                kind = "round"
+            r = self.rounds[-1] if self.rounds else None
+            if s.startswith("=== Run started"):
+                self.run_state = "running"
+            elif s.startswith("=== Run ended") or s.startswith("STOPPED") or s.startswith("All TODO items"):
+                self.run_state = "ended"
+                kind = "stop" if s.startswith("STOPPED") else "loop"
+            if r is not None and r["result"] in ("running", "passed", "failed"):
+                if s == "planning...":
+                    r["phase"] = "planning"
+                elif s.startswith("plan written") or s.startswith("no plan was written"):
+                    r["phase"], r["work_start"] = "working", ts
+                elif s.startswith("done in"):
+                    r["result"], r["phase"] = "passed", "finishing"
+                    r["mins"] = s.replace("done in", "").replace("min", "").strip()
+                    kind = "pass"
+                elif s.startswith("FAILED after"):
+                    r["result"], r["phase"] = "failed", "finishing"
+                    fm = re.match(r"FAILED after ([\d.]+) min: (.*)", s)
+                    if fm:
+                        r["mins"], r["why"] = fm.group(1), fm.group(2)
+                    kind = "fail"
+                elif s.startswith("learning:"):
+                    r["phase"] = "learning"
+                elif s.startswith("git: committed"):
+                    cm = re.match(r"git: committed (\w+)", s)
+                    r["commit"] = cm.group(1) if cm else None
+                    kind = "git"
+                elif s.startswith("git:"):
+                    kind = "git"
+                elif s.startswith("STOPPING this try"):
+                    kind = "fail"
+                elif s.startswith("steer:"):
+                    kind = "steer"
+                    r["steer"] = s[6:].strip()
+            self.last_marker, self.last_marker_ts = s, ts
+            self._add({"t": ts, "kind": kind, "text": s})
+            return
+        s = line.strip()
+        if s.startswith("check:"):
+            r = self.rounds[-1] if self.rounds else None
+            c = s[6:].strip()
+            if r is not None:
+                r["phase"] = "checking"
+                r["checks"].append(c)
+            kind = "check-pass" if c.startswith(("PASS", "ALL CHECKS PASSED")) else ("check-fail" if c.startswith(("FAIL", "CHECKS FAILED")) else "check")
+            self._add({"t": None, "kind": kind, "text": c})
+            return
+        am = re.match(r"^\[(\w+)\]\s*(.*)$", s)
+        if am:
+            tool = am.group(1)
+            kind = {"editor": "edit", "write_to_file": "edit", "replace_in_file": "edit", "read_files": "read",
+                    "run_commands": "cmd", "execute_command": "cmd", "search_files": "read", "list_files": "read",
+                    "abort": "fail", "use_mcp_tool": "mcp", "error": "fail"}.get(tool, "tool")
+            if tool.startswith("mcp") or "use_mcp" in tool:
+                kind = "mcp"
+            self._add({"t": None, "kind": kind, "tool": tool, "text": am.group(2)[:400]})
+            return
+        if s.startswith("\u23bf"):
+            if self.feed and self.feed[-1].get("tool"):
+                self.feed[-1]["result"] = s[1:].strip()[:300]
+            return
+        self._add({"t": None, "kind": "say", "text": s[:600]})
+
+    # ---- TODO.md
+    def todo(self):
+        txt = read_text(os.path.join(self.path, "TODO.md")) or ""
+        done = len(re.findall(r"(?m)^\s*- \[x\]", txt, re.I))
+        lines = txt.splitlines()
+        open_items, current, blocked = [], None, []
+        for i, l in enumerate(lines):
+            mm = re.match(r"^\s*- \[ \]\s*(.+)$", l)
+            if mm:
+                open_items.append(mm.group(1).strip())
+                if current is None:
+                    current = mm.group(1).strip()
+                    for n in lines[i + 1:i + 6]:
+                        if re.match(r"^\s*> (Blocked|Loop):", n):
+                            blocked.append(n.strip()[2:])
+                        elif re.match(r"^\s*- \[", n):
+                            break
+        return {"done": done, "open": len(open_items), "current": current, "next": [x[:220] for x in open_items[1:]], "notes": blocked}
+
+    # ---- git (read only)
+    def git(self, *args, timeout=15):
+        try:
+            p = subprocess.run(["git", "--no-optional-locks", "-C", self.path, *args], capture_output=True,
+                               timeout=timeout, creationflags=NO_WINDOW if os.name == "nt" else 0,
+                               env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_PAGER": "cat", "LC_ALL": "C"})
+            return p.stdout.decode("utf-8", "replace")
+        except Exception as e:  # noqa: BLE001
+            return ""
+
+    def cached(self, key, ttl, fn):
+        now = time.time()
+        c = self.cache.get(key)
+        if c and now - c[0] < ttl:
+            return c[1]
+        v = fn()
+        self.cache[key] = (now, v)
+        return v
+
+    def worktree(self):
+        def build():
+            if not os.path.isdir(os.path.join(self.path, ".git")):
+                return {"git": False}
+            head = self.git("rev-parse", "--short", "HEAD").strip()
+            status = [l for l in self.git("status", "--porcelain", "-uall").splitlines() if l.strip()]
+            diff = self.git("diff", "HEAD", "--", ".", ":(exclude)TODO.md")
+            todo_diff = self.git("diff", "HEAD", "--", "TODO.md")
+            untracked = []
+            for l in status:
+                if l.startswith("??"):
+                    rel = l[3:].strip().strip('"')
+                    full = os.path.join(self.path, rel)
+                    ext = os.path.splitext(rel)[1].lower()
+                    body = None
+                    if ext in (".py", ".md", ".txt", ".json", ".ps1", ".cfg", ".toml", ".html", ".js", ".css") and os.path.getsize(full) < 60000:
+                        body = read_text(full, 60000)
+                    untracked.append({"path": rel, "text": body, "media": ext in IMG | AUD | VID,
+                                      "file": full})
+            if len(diff) > 400000:
+                diff = diff[:400000] + "\n... (diff cut off)"
+            key = hashlib.sha1((head + diff + "".join(status)).encode("utf-8", "replace")).hexdigest()
+            return {"git": True, "head": head, "status": status, "diff": diff, "todo_diff": todo_diff[:30000],
+                    "untracked": untracked, "key": key}
+        return self.cached("worktree", 3, build)
+
+    def commits(self):
+        def build():
+            out = self.git("log", "-n", "60", "--format=\x1e%h\x1f%ct\x1f%s", "--shortstat")
+            res = []
+            for block in out.split("\x1e"):
+                block = block.strip()
+                if not block:
+                    continue
+                head, _, stat = block.partition("\n")
+                parts = head.split("\x1f")
+                if len(parts) < 3:
+                    continue
+                res.append({"hash": parts[0], "time": int(parts[1]), "subject": parts[2], "stat": stat.strip()})
+            return res
+        return self.cached("commits", 8, build)
+
+    def show(self, h):
+        if not re.fullmatch(r"[0-9a-f]{4,40}", h):
+            return "bad hash"
+        return self.git("show", "--stat", "--patch", "--format=%h %an %ad%n%n%B", "--date=local", h)[:600000]
+
+    def rejected(self):
+        root = settings.REJECTED_ROOT
+        if not root or not os.path.isdir(root):
+            return []
+        res = []
+        try:
+            for e in os.scandir(root):
+                if e.is_dir():
+                    res.append({"name": e.name, "time": e.stat().st_mtime, "path": e.path})
+        except OSError:
+            pass
+        res.sort(key=lambda x: x["time"], reverse=True)
+        return res[:30]
+
+
+projects = {}
+
+
+def proj(path=None):
+    path = os.path.normpath(path or CFG.get("project") or os.path.join(settings.ROOT, "examples", "demo-project"))
+    with lock:
+        if path not in projects:
+            projects[path] = Project(path)
+        return projects[path]
+
+
+def list_projects():
+    root = settings.path(CFG.get("projects_root"))
+    res = []
+    if root and os.path.isdir(root):
+        for e in os.scandir(root):
+            if e.is_dir() and not e.name.startswith(("_", ".")) and (
+                    os.path.exists(os.path.join(e.path, "TODO.md")) or os.path.isdir(os.path.join(e.path, ".git"))):
+                res.append(e.path)
+    cur = proj().path
+    if cur not in [os.path.normpath(p) for p in res]:
+        res.insert(0, cur)
+    return res
+
+
+# ------------------------------------------------------------------ model server
+def llama_status():
+    return backend.status()
+
+
+# ------------------------------------------------------------------ media (art, sound, screenshots)
+_media = {"t": 0, "key": None, "v": None}
+
+
+def media_folders(p):
+    def folders(key, default_label):
+        out = []
+        for f in CFG.get(key) or []:
+            if isinstance(f, str):
+                f = {"path": f}
+            pth = settings.path((f.get("path") or "").replace("{project}", p.path))
+            if pth:
+                out.append((pth, f.get("label") or default_label))
+        return out
+    shots = [(os.path.join(SNAP_ROOT, slug(p.path)), "Game render")] + folders("screenshot_folders", "Screenshots")
+    art = [(os.path.join(p.path, "assets"), "Project assets")] + folders("media_folders", "Media")
+    return shots, art
+
+
+def scan(folder, label, limit_files=20000):
+    found = []
+    if not os.path.isdir(folder):
+        return found
+    stack, n = [folder], 0
+    while stack and n < limit_files:
+        d = stack.pop()
+        try:
+            it = list(os.scandir(d))
+        except OSError:
+            continue
+        for e in it:
+            n += 1
+            if e.is_dir(follow_symlinks=False):
+                if e.name not in SKIP_DIRS and not e.name.startswith("."):
+                    stack.append(e.path)
+                continue
+            ext = os.path.splitext(e.name)[1].lower()
+            if ext in IMG or ext in AUD or ext in VID:
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                found.append({"path": e.path, "name": e.name, "rel": os.path.relpath(e.path, folder), "mtime": st.st_mtime,
+                              "size": st.st_size, "type": "image" if ext in IMG else ("audio" if ext in AUD else "video"),
+                              "source": label})
+    return found
+
+
+def media(p):
+    now = time.time()
+    if _media["v"] is not None and _media["key"] == p.path and now - _media["t"] < 15:
+        return _media["v"]
+    shots_f, art_f = media_folders(p)
+    shots, art = [], []
+    for f, l in shots_f:
+        shots += scan(f, l)
+    for f, l in art_f:
+        art += scan(f, l)
+    shots.sort(key=lambda x: x["mtime"], reverse=True)
+    art.sort(key=lambda x: x["mtime"], reverse=True)
+    v = {"shots": shots[:60], "art": art[:90], "art_total": len(art)}
+    _media.update(t=now, key=p.path, v=v)
+    return v
+
+
+def allowed_roots(p):
+    shots_f, art_f = media_folders(p)
+    roots = [p.path, SNAP_ROOT, settings.REJECTED_ROOT] + [f for f, _ in shots_f + art_f]
+    return [os.path.normcase(os.path.realpath(r)) for r in roots if r]
+
+
+# ------------------------------------------------------------------ game snapshots (copy + idle priority)
+def copy_project(src, dst):
+    if os.path.isdir(dst):
+        shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(dst, exist_ok=True)
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith((".", "_scratch"))]
+        rel = os.path.relpath(root, src)
+        out = os.path.join(dst, rel) if rel != "." else dst
+        os.makedirs(out, exist_ok=True)
+        for fn in files:
+            if fn.endswith((".log", ".pyc")) or ".bak" in fn:
+                continue
+            s = os.path.join(root, fn)
+            try:
+                if os.path.getsize(s) > 25 * 1024 * 1024:
+                    continue
+                data = read_bytes(s)
+                with open(os.path.join(out, fn), "wb") as fh:
+                    fh.write(data)
+            except OSError:
+                pass
+
+
+def run_snapshot(p, reason):
+    sc = CFG.get("snapshot", {})
+    with lock:
+        if p.snap["running"]:
+            return False
+        p.snap["running"] = True
+        p.snap["last_try"] = time.time()
+    try:
+        entry = sc.get("entry", "main.py")
+        if not os.path.exists(os.path.join(p.path, entry)):
+            p.snap["error"] = "no %s in the project, so there is nothing to render" % entry
+            return False
+        work = os.path.join(WORK_ROOT, slug(p.path))
+        copy_project(p.path, work)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        out = os.path.join(SNAP_ROOT, slug(p.path), stamp)
+        os.makedirs(out, exist_ok=True)
+        plan = os.path.join(out, "plan.json")
+        with open(plan, "w", encoding="utf-8") as fh:
+            json.dump({"captures": sc.get("captures", [1, 3]), "keys": sc.get("keys", [])}, fh)
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+        try:
+            pr = subprocess.run([sys.executable, "-B", os.path.join(HERE, "snap_runner.py"), work, entry, out, plan],
+                                capture_output=True, timeout=sc.get("timeout_s", 40), env=env, cwd=work,
+                                creationflags=(NO_WINDOW | IDLE) if os.name == "nt" else 0)
+            log = (pr.stdout + pr.stderr).decode("utf-8", "replace")
+            code = pr.returncode
+        except subprocess.TimeoutExpired as e:
+            log, code = "timed out\n" + ((e.stdout or b"") + (e.stderr or b"")).decode("utf-8", "replace"), -1
+        os.remove(plan)
+        frames = sorted(f for f in os.listdir(out) if f.endswith(".png"))
+        with open(os.path.join(out, "info.json"), "w", encoding="utf-8") as fh:
+            json.dump({"reason": reason, "head": p.worktree().get("head"), "code": code, "log": log[-3000:],
+                       "frames": frames}, fh)
+        p.snap.update(last=stamp, error=None if frames else "the game did not draw a frame (see log)", log=log[-3000:])
+        # keep the last 40 renders
+        base = os.path.join(SNAP_ROOT, slug(p.path))
+        runs = sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
+        for d in runs[:-40]:
+            shutil.rmtree(os.path.join(base, d), ignore_errors=True)
+        _media["t"] = 0
+        return True
+    except Exception as e:  # noqa: BLE001
+        p.snap["error"] = str(e)
+        return False
+    finally:
+        p.snap["running"] = False
+
+
+def snapshots(p):
+    base = os.path.join(SNAP_ROOT, slug(p.path))
+    res = []
+    if os.path.isdir(base):
+        for d in sorted(os.listdir(base), reverse=True)[:12]:
+            info = os.path.join(base, d, "info.json")
+            try:
+                with open(info, encoding="utf-8") as fh:
+                    i = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            res.append({"id": d, "reason": i.get("reason"), "head": i.get("head"), "code": i.get("code"),
+                        "frames": [os.path.join(base, d, f) for f in i.get("frames", [])], "log": i.get("log", "")[-1500:]})
+    return res
+
+
+def snapshot_watcher():
+    while True:
+        time.sleep(10)
+        try:
+            sc = CFG.get("snapshot", {})
+            if not sc.get("enabled", True):
+                continue
+            p = proj()
+            wt = p.worktree()
+            key = wt.get("key")
+            if not key:
+                continue
+            if p.snap["last_key"] is None:
+                p.snap["last_key"] = key
+                if not snapshots(p):
+                    run_snapshot(p, "first render")
+                continue
+            if key != p.snap["last_key"] and time.time() - p.snap["last_try"] >= sc.get("min_interval_s", 180):
+                p.snap["last_key"] = key
+                run_snapshot(p, "code changed")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def log_watcher():
+    while True:
+        try:
+            with lock:
+                p = proj()
+                p.update_log()
+            nfin = sum(1 for r in p.rounds if r["result"] != "running")
+            if getattr(p, "_nfin", None) != nfin:
+                p._nfin = nfin
+                extras.record_rounds(p)
+            extras.check_events(p)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(1.5)
+
+
+# ------------------------------------------------------------------ state
+def state(p):
+    with lock:
+        p.update_log()
+        rounds = p.rounds[-40:]
+        feed = p.feed[-250:]
+    cur = rounds[-1] if rounds else None
+    log_age = None
+    try:
+        log_age = time.time() - os.path.getmtime(p.log)
+    except OSError:
+        pass
+    plan = read_text(os.path.join(p.path, ".plan.md"), 20000)
+    lessons_dir = settings.LESSONS_DIR
+    retry = read_text(os.path.join(lessons_dir, "retry-note.txt"), 4000) if lessons_dir else None
+    lessons = read_text(os.path.join(lessons_dir, "lessons.md"), 20000) if lessons_dir else None
+    last_lesson = None
+    if lessons:
+        nums = re.findall(r"(?m)^\s*(\d+)\.\s+(.+)$", lessons)
+        if nums:
+            last_lesson = max(nums, key=lambda x: int(x[0]))
+            last_lesson = "%s. %s" % last_lesson
+    return {"project": p.path, "name": p.name, "projects": list_projects(), "todo": p.todo(), "rounds": rounds,
+            "current": cur, "run_state": p.run_state, "log_age": log_age, "feed": feed, "plan": plan,
+            "retry_note": retry, "last_lesson": last_lesson, "lesson_count": len(re.findall(r"(?m)^\s*\d+\.\s", lessons or "")),
+            "llama": llama_status(), "model": control.cached("model", 10, control.model_view), "version": settings.version(), "assistant": settings.assistant_name(), "snap": {k: v for k, v in p.snap.items() if k != "log"}, "now": time.time(),
+            "server_started": STARTED,
+            "limits": {"try_s": CFG["loop"].get("round_timeout_s", 1800), "plan_s": CFG["loop"].get("plan_timeout_s", 420),
+                       "max_attempts": CFG["loop"].get("max_attempts", 2)}}
+
+
+
+# ------------------------------------------------------------------ voice, chat and steering (phase 2)
+VOICE_PY = os.path.join(settings.DATA, "voice-venv", "Scripts" if os.name == "nt" else "bin", "python.exe" if os.name == "nt" else "python")
+VOICE_URL = "http://127.0.0.1:8766"
+STEER_DIR = settings.STEER_DIR
+_voice = {"proc": None, "lock": threading.Lock()}
+
+
+def voice_available():
+    return os.path.exists(VOICE_PY)
+
+
+def voice_call(path, data, ctype, timeout=120):
+    """Starts the offline voice server on first use, then forwards the request to it."""
+    def ping():
+        try:
+            with urllib.request.urlopen(VOICE_URL + "/health", timeout=1) as r:
+                return r.status == 200
+        except Exception:  # noqa: BLE001
+            return False
+    with _voice["lock"]:
+        if not ping():
+            if not voice_available():
+                raise RuntimeError("offline voice is not installed")
+            _voice["proc"] = subprocess.Popen([VOICE_PY, os.path.join(HERE, "voice_server.py")], cwd=HERE,
+                                              creationflags=NO_WINDOW | BELOW_NORMAL,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            end = time.time() + 30
+            while time.time() < end and not ping():
+                time.sleep(0.5)
+    req = urllib.request.Request(VOICE_URL + path, data=data, headers={"Content-Type": ctype}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(), r.headers.get("Content-Type", "")
+
+
+def state_summary(p):
+    st = state(p)
+    t, r = st["todo"], st["current"]
+    lines = ["Project: %s. TODO list: %d done, %d left." % (p.name, t["done"], t["open"])]
+    if t["current"]:
+        lines.append("Current item: " + t["current"][:600])
+    if r:
+        lines.append("Round %d, try %d, phase: %s, started %s." % (r["round"], r["attempt"], r["phase"], r["start"]))
+        if r.get("checks"):
+            lines.append("Last check output: " + " | ".join(r["checks"][-4:]))
+    if st["plan"]:
+        lines.append("Plan for this item:\n" + st["plan"][:2500])
+    done = [x for x in st["rounds"] if x["result"] != "running"][-6:]
+    if done:
+        lines.append("Recent results: " + "; ".join("%s %s (%s min)" % (x["result"], x["item"][:60], x["mins"]) for x in done))
+    acts = [f for f in st["feed"] if f["kind"] in ("edit", "cmd", "read", "say", "check-pass", "check-fail", "fail", "loop", "mcp")][-40:]
+    lines.append("Your most recent actions and notes (oldest first):\n" + "\n".join(
+        "- %s: %s%s" % (f.get("tool") or f["kind"], f["text"][:200], (" -> " + f["result"][:120]) if f.get("result") else "") for f in acts))
+    if st["last_lesson"]:
+        lines.append("Newest lesson: " + st["last_lesson"][:300])
+    return "\n".join(lines)
+
+
+def chat_messages(p, message, history):
+    u, a = settings.user_name(), settings.assistant_name()
+    sysmsg = ("You are %s, a local AI coder running on this PC. An automatic TODO loop gives you one item at a time from "
+              "TODO.md, you plan it, edit the code, run the project's check, and the loop commits passing items. %s is talking "
+              "to you from the dashboard and your reply may be read aloud, so answer in 1 to 4 short, friendly spoken sentences: "
+              "plain words, no markdown, no lists, no code. Speak as yourself about your own work. If %s wants to change what you "
+              "are doing, suggest Redirect in the Talk tab. Live state of your work right now:\n\n" % (a, u[:1].upper() + u[1:], u)
+              + state_summary(p))
+    msgs = [{"role": "system", "content": sysmsg}]
+    for h in (history or [])[-6:]:
+        if h.get("role") in ("user", "assistant") and h.get("content"):
+            msgs.append({"role": h["role"], "content": str(h["content"])[:1500]})
+    msgs.append({"role": "user", "content": message[:2000]})
+    return msgs
+
+
+def chat(p, message, history):
+    msgs = chat_messages(p, message, history)
+    req = backend.chat_request(msgs, 300, 0.7)
+    t0 = time.time()
+    with urllib.request.urlopen(req, timeout=900) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    text = backend.strip_think((d.get("choices") or [{}])[0].get("message", {}).get("content") or "")
+    backend.note_chat_speed((d.get("usage") or {}).get("completion_tokens"), time.time() - t0)
+    return {"reply": text, "secs": round(time.time() - t0, 1), "usage": d.get("usage")}
+
+
+BREAKDOWN_PROMPT = (
+    "You turn one request from {user} into TODO items for a local coding agent that works on the project '{name}'. "
+    "The agent does one item per 30-minute try and must pass the project's checks, so each item must be ONE small, "
+    "testable change that touches only a few files. Rules: 1 to 6 items, in the order they should be done; each item starts "
+    "with a verb; name the screen, file or feature it is about when you can; end each item with how to tell it works "
+    "(what should be visible or which test passes); keep exactly what {user} asked for, add nothing new; if the request is "
+    "already small, return it as one item. Reply with the items only, one per line, no numbering, no other text.")
+
+
+def breakdown(p, text):
+    msgs = [{"role": "system", "content": BREAKDOWN_PROMPT.format(name=p.name, user=settings.user_name())},
+            {"role": "user", "content": text[:4000]}]
+    req = backend.chat_request(msgs, 700, 0.2)
+    t0 = time.time()
+    with urllib.request.urlopen(req, timeout=240) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    out = backend.strip_think((d.get("choices") or [{}])[0].get("message", {}).get("content") or "")
+    parts = [x for x in control.clean_parts(out.splitlines()) if len(x) > 3][:8]
+    return {"parts": parts, "secs": round(time.time() - t0, 1)}
+
+
+def steer_view():
+    def rd(n):
+        return read_text(os.path.join(STEER_DIR, n), 8000) or ""
+    used_dir = os.path.join(STEER_DIR, "used")
+    used = []
+    if os.path.isdir(used_dir):
+        for f in sorted(os.listdir(used_dir), reverse=True)[:6]:
+            used.append({"name": f, "text": (read_text(os.path.join(used_dir, f), 2000) or "").strip()})
+    return {"once": rd("once.md"), "always": rd("always.md"), "used": used, "loop_reads_steer": True}
+
+
+def steer_write(kind, text):
+    if kind not in ("once", "always"):
+        return False
+    os.makedirs(STEER_DIR, exist_ok=True)
+    path = os.path.join(STEER_DIR, kind + ".md")
+    text = (text or "").strip()
+    if not text:
+        if os.path.exists(path):
+            os.remove(path)
+        return True
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+    return True
+
+# ------------------------------------------------------------------ http
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode("utf-8")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store" if "json" in ctype or "html" in ctype else "max-age=3600")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        if not extras.authorized(self):
+            if u.path in ("/", "/index.html", "/login"):
+                return self.send(200, extras.LOGIN_PAGE, "text/html; charset=utf-8")
+            return self.send(401, {"error": "PIN needed"})
+        p = proj()
+        try:
+            if u.path == "/api/metrics":
+                return self.send(200, {"points": extras.METRICS[-int(q.get("n", 720)):]})
+            if u.path == "/api/history":
+                return self.send(200, extras.history_view(p))
+            if u.path == "/api/lan":
+                return self.send(200, {**extras.lan_view(), "local": extras.is_local(self), "notify": CFG.get("notify", True)})
+            if u.path in ("/", "/index.html"):
+                return self.send(200, read_bytes(os.path.join(HERE, "index.html")), "text/html; charset=utf-8")
+            if u.path == "/api/state":
+                return self.send(200, state(p))
+            if u.path == "/api/system":
+                sysinfo = control.system()
+                sysinfo["disks"] = disks()
+                return self.send(200, sysinfo)
+            if u.path == "/api/todo":
+                return self.send(200, control.todo_view(p.path))
+            if u.path == "/api/about":
+                return self.send(200, {**updates.view(), "server": llama_status(), "launchers": control.launchers_view()})
+            if u.path == "/api/setup":
+                return self.send(200, setup_wizard.view())
+            if u.path == "/api/lessons":
+                d = settings.LESSONS_DIR
+                return self.send(200, {"lessons": read_text(os.path.join(d, "lessons.md"), 100000) or "",
+                                       "retry": read_text(os.path.join(d, "retry-note.txt"), 8000) or "",
+                                       "last_task": (read_text(os.path.join(d, "last-task.txt"), 400000) or "")[-12000:]})
+            if u.path == "/api/steer":
+                return self.send(200, steer_view())
+            if u.path == "/api/voice":
+                pd = os.path.join(settings.DATA, "voice-models", "piper")
+                try:
+                    pv = sorted(f[:-5] for f in os.listdir(pd) if f.endswith(".onnx") and os.path.exists(os.path.join(pd, f + ".json")))
+                except OSError:
+                    pv = []
+                return self.send(200, {"offline": voice_available(), "piper_voices": pv, "default": "en_US-ryan-medium"})
+            if u.path == "/api/projects":
+                return self.send(200, {"projects": [project_info(x) for x in list_projects()]})
+            if u.path == "/api/worktree":
+                return self.send(200, p.worktree())
+            if u.path == "/api/commits":
+                return self.send(200, {"commits": p.commits(), "rejected": p.rejected()})
+            if u.path == "/api/show":
+                return self.send(200, p.show(q.get("h", "")), "text/plain; charset=utf-8")
+            if u.path == "/api/media":
+                return self.send(200, {**media(p), "renders": snapshots(p)})
+            if u.path == "/api/rejected":
+                root = os.path.realpath(settings.REJECTED_ROOT)
+                d = os.path.realpath(os.path.join(root, q.get("name", "")))
+                if not d.startswith(root + os.sep):
+                    return self.send(403, {"error": "no"})
+                patch = read_text(os.path.join(d, "failed-try.patch"), 400000) or ""
+                files = []
+                for r, _, fs in os.walk(d):
+                    files += [os.path.relpath(os.path.join(r, f), d) for f in fs]
+                return self.send(200, {"patch": patch, "files": files})
+            if u.path == "/api/version":
+                return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html")))})
+            if u.path == "/api/play":
+                return self.send(200, play.options(p.path, CFG))
+            if u.path.startswith("/play/"):
+                parts = urllib.parse.unquote(u.path[6:]).split("/", 1)
+                path = play.resolve(p.path, parts[0], parts[1] if len(parts) > 1 else "")
+                if not path:
+                    return self.send(404, {"error": "not found"})
+                body = read_bytes(path, 200 * 1024 * 1024)
+                self.send_response(200)
+                self.send_header("Content-Type", play.mime(path))
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+                return
+            if u.path == "/file":
+                path = os.path.realpath(q.get("p", ""))
+                nc = os.path.normcase(path)
+                if not any(nc == r or nc.startswith(r + os.sep) for r in allowed_roots(p)) or not os.path.isfile(path):
+                    return self.send(404, {"error": "not found"})
+                ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+                if path.lower().endswith(".ogg"):
+                    ctype = "audio/ogg"
+                return self.send(200, read_bytes(path), ctype)
+            return self.send(404, {"error": "not found"})
+        except Exception as e:  # noqa: BLE001
+            return self.send(500, {"error": str(e)})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        if u.path == "/api/login":
+            try:
+                pin = json.loads(raw or b"{}").get("pin", "")
+            except ValueError:
+                pin = ""
+            tok, msg = extras.login(self, str(pin))
+            if not tok:
+                return self.send(200, {"ok": False, "msg": msg})
+            return self.send(200, {"ok": True}, extra={"Set-Cookie": "qd_session=%s; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict" % tok})
+        if not extras.authorized(self):
+            return self.send(401, {"error": "PIN needed"})
+        if u.path in ("/api/lan", "/api/lan/firewall") and not extras.is_local(self):
+            return self.send(403, {"ok": False, "msg": "Phone access can only be changed on the PC itself."})
+        if u.path == "/api/lan":
+            b = json.loads(raw or b"{}")
+            c = extras.lan_cfg()
+            if b.get("pin"):
+                if not re.fullmatch(r"\d{6,12}", b["pin"]):
+                    return self.send(200, {"ok": False, "msg": "Use a PIN of 6 to 12 digits."})
+                extras.set_pin(b["pin"])
+            if "enabled" in b:
+                if b["enabled"] and not c.get("pin_hash"):
+                    return self.send(200, {"ok": False, "msg": "Set a PIN first."})
+                c["enabled"] = bool(b["enabled"])
+                extras.save_cfg()
+                if c["enabled"]:
+                    ok, msg = extras.start_lan()
+                    if not ok:
+                        return self.send(200, {"ok": False, "msg": msg})
+                else:
+                    extras.stop_lan()
+            return self.send(200, {"ok": True, **extras.lan_view()})
+        if u.path == "/api/lan/firewall":
+            extras.add_firewall_rule()
+            return self.send(200, {"ok": True})
+        if u.path == "/api/notify":
+            CFG["notify"] = bool(json.loads(raw or b"{}").get("on", True))
+            extras.save_cfg()
+            if CFG["notify"]:
+                extras.toast("Qwen dashboard", "Notifications are on.")
+            return self.send(200, {"ok": True})
+        if u.path == "/api/update":
+            if not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "Update from the PC itself."})
+            ok, msg = updates.run_update()
+            return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/update/check":
+            updates.check()
+            return self.send(200, updates.view())
+        if u.path.startswith("/api/setup/"):
+            if not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "Setup only runs from the PC itself."})
+            b = json.loads(raw or b"{}") if raw else {}
+            act = u.path[len("/api/setup/"):]
+            try:
+                if act == "scan":
+                    setup_wizard.scan(b.get("install_dir") or None)
+                    return self.send(200, {"ok": True, **setup_wizard.view()})
+                if act == "plan":
+                    if not setup_wizard.STATE["scan"] or b.get("install_dir"):
+                        setup_wizard.scan(b.get("install_dir") or None)
+                    setup_wizard.plan(b.get("install_dir") or None, b.get("quant") or None, b.get("build") or None,
+                                      b.get("vision"), b.get("fast", True))
+                    return self.send(200, {"ok": True, **setup_wizard.view()})
+                if act == "download":
+                    ok, msg = setup_wizard.download()
+                elif act == "cancel":
+                    ok, msg = setup_wizard.cancel_download()
+                elif act == "tool":
+                    ok, msg = setup_wizard.install_tool(b.get("name"))
+                elif act == "stopserver":
+                    if control.procs()["loop"]:
+                        ok, msg = False, "The TODO loop is running. Use Stop after this task first."
+                    else:
+                        control.stop_llama()
+                        control._cache.clear()
+                        ok, msg = True, "Stopped the model server."
+                elif act == "tune":
+                    if control.procs()["loop"]:
+                        ok, msg = False, "The TODO loop is running. Tuning needs the graphics card to itself: stop the loop first."
+                    else:
+                        ok, msg = setup_wizard.autotune(b.get("profiles"), backend.is_up() and bool(control.server_pid()))
+                elif act == "canceltune":
+                    setup_wizard.STATE["tune"]["cancel"] = True
+                    ok, msg = True, "Stopping after the current test."
+                elif act == "save":
+                    ok, msg = setup_wizard.save_launchers()
+                    control._cache.clear()
+                elif act == "extra":
+                    ok, msg = setup_wizard.install_extra(b.get("name"))
+                elif act == "usecomfy":
+                    setup_wizard.use_comfy(b.get("path") or "")
+                    control._cache.clear()
+                    ok, msg = True, "The dashboard now uses the ComfyUI in %s." % b.get("path")
+                elif act == "useserver":
+                    CFG["server"]["url"] = (b.get("url") or "").rstrip("/")
+                    settings.RAW.setdefault("server", {})["url"] = CFG["server"]["url"]
+                    settings.save()
+                    ok, msg = True, "The dashboard now uses %s." % CFG["server"]["url"]
+                else:
+                    return self.send(404, {"error": "not found"})
+            except Exception as e:  # noqa: BLE001
+                ok, msg = False, "Setup error: %s" % e
+            return self.send(200, {"ok": ok, "msg": msg, **setup_wizard.view()})
+        if u.path == "/api/chatstream":
+            b = json.loads(raw or b"{}")
+            return extras.chat_stream(self, proj(), b.get("message", ""), b.get("history"), chat_messages)
+        if u.path == "/api/stt":
+            try:
+                out, _ = voice_call("/stt", raw, self.headers.get("Content-Type") or "application/octet-stream")
+                return self.send(200, out, "application/json")
+            except Exception as e:  # noqa: BLE001
+                return self.send(503, {"error": str(e)})
+        body = json.loads(raw or b"{}") if raw else {}
+        if u.path == "/api/tts":
+            try:
+                out, ct = voice_call("/tts", json.dumps({"text": body.get("text", ""), "voice": body.get("voice"),
+                                                         "speed": body.get("speed", 1.0)}).encode("utf-8"), "application/json")
+                return self.send(200, out, ct or "audio/wav")
+            except Exception as e:  # noqa: BLE001
+                return self.send(503, {"error": str(e)})
+        if u.path == "/api/chat":
+            try:
+                return self.send(200, chat(proj(), body.get("message", ""), body.get("history")))
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"reply": "", "error": str(e)})
+        if u.path == "/api/steer":
+            ok = steer_write(body.get("kind"), body.get("text"))
+            control.note("Redirect note (%s) %s." % (body.get("kind"), "saved" if (body.get("text") or "").strip() else "cleared"))
+            return self.send(200, {"ok": ok})
+        if u.path == "/api/stoptry":
+            if not control.procs()["loop"]:
+                return self.send(200, {"ok": False, "msg": "No TODO loop is running."})
+            args = control.ps_script("stop-try.ps1")
+            if body.get("restart", True):
+                args.append("-Restart")
+            r = subprocess.run(args, capture_output=True, timeout=120, creationflags=NO_WINDOW)
+            control._cache.clear()
+            proj().cache.clear()
+            out = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
+            control.note("Redirect: stopped the try" + (" and restarted the loop." if body.get("restart", True) else "."))
+            return self.send(200, {"ok": r.returncode == 0, "msg": out})
+        if u.path == "/api/render":
+            p = proj()
+            if p.snap["running"]:
+                return self.send(200, {"ok": False, "msg": "a render is already running"})
+            threading.Thread(target=run_snapshot, args=(p, "asked from the dashboard"), daemon=True).start()
+            return self.send(200, {"ok": True})
+        p = proj()
+        if u.path == "/api/loop":
+            a = body.get("action")
+            if a == "stop_after":
+                loop = control.procs()["loop"]
+                control.request_stop(body.get("on", True), proj(loop["project"]) if loop else p)
+                return self.send(200, {"ok": True})
+            if a == "start":
+                ok, msg = control.start_loop(p.path)
+                return self.send(200, {"ok": ok, "msg": msg})
+            if a == "split_after":
+                loop = control.procs()["loop"]
+                ok, msg = control.split_after_try(proj(loop["project"]) if loop else p, body.get("text", ""), body.get("parts"))
+                return self.send(200, {"ok": ok, "msg": msg})
+            if a == "restart":
+                ok, msg = control.restart_loop(p.path, body.get("clear_blocked", False), mode=body.get("mode"),
+                                                 start_from=body.get("start_from"), split=body.get("split"))
+                return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/comfy":
+            if not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "ComfyUI is only started and stopped from the PC itself."})
+            act = body.get("action")
+            if act == "start":
+                ok, msg = comfy.start()
+            elif act == "stop":
+                ok, msg = comfy.stop()
+            elif act == "solo":    # free the graphics card for ComfyUI: stop Qwen (only while no loop runs), start ComfyUI
+                if control.procs()["loop"]:
+                    ok, msg = False, "The TODO loop is running. Use Stop after this task first."
+                else:
+                    control.stop_llama()
+                    ok, msg = comfy.start()
+                    msg = "Qwen is stopped. " + msg
+            else:
+                ok, msg = False, "unknown action"
+            control._cache.pop("comfy", None)
+            return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/mode":
+            ok, msg = control.request_mode(body.get("mode"), body.get("resume", False), p.path)
+            return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/breakdown":
+            try:
+                return self.send(200, dict(breakdown(p, body.get("text", "")), ok=True))
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"ok": False, "msg": "Qwen could not answer: %s" % e})
+        if u.path == "/api/todo":
+            if body.get("op") == "undo":
+                ok, msg = control.undo_todo(p.path)
+            else:
+                ok, msg = control.edit_todo(p.path, body.get("op"), body)
+            return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/stopall":
+            if control.ctl["busy"]:
+                return self.send(200, {"ok": False, "msg": "Busy: " + control.ctl["busy"]})
+            control.ctl["busy"] = "stopping everything"
+            try:
+                control.ctl["pending_mode"] = None
+                control.ctl["stop_requested"] = False
+                r = subprocess.run(control.ps_script("stop-everything.ps1"), capture_output=True, timeout=180,
+                                   creationflags=NO_WINDOW)
+                out = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
+                control.note("Stop everything: done.")
+            finally:
+                control.ctl["busy"] = None
+                control._cache.clear()
+                p.cache.clear()
+            return self.send(200, {"ok": True, "msg": out})
+        if u.path == "/api/play" and body.get("id"):
+            if body["id"] == "pygbag":
+                ok, msg = play.build_web(p.path, control.note, bool(body.get("wip")))
+                return self.send(200, {"ok": ok, "msg": msg})
+            opt = next((o for o in play.options(p.path, CFG)["options"] if o["id"] == body["id"]), None)
+            if not opt:
+                return self.send(200, {"ok": False, "msg": "That way to play is no longer there. Reload the Play tab."})
+            ok, msg = play.launch(p.path, opt, CFG)
+            return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/play":
+            if not os.path.exists(os.path.join(p.path, CFG.get("snapshot", {}).get("entry", "main.py"))):
+                return self.send(200, {"ok": False, "msg": "This project has no main.py to play yet."})
+            subprocess.Popen(["cmd", "/c", os.path.join(settings.SCRIPTS, "play-game.bat"), p.path], creationflags=0x10)
+            return self.send(200, {"ok": True})
+        if u.path == "/api/open":
+            target = {"project": p.path, "dashboard": settings.ROOT, "snapshots": SNAP_ROOT,
+                      "lessons": settings.LESSONS_DIR, "rejected": settings.REJECTED_ROOT}.get(body.get("what"))
+            if target and os.path.isdir(target):
+                os.startfile(target)
+            return self.send(200, {"ok": bool(target)})
+        if u.path == "/api/newproject":
+            name = re.sub(r'[<>:"/\\|?*]+', "", (body.get("name") or "")).strip()
+            root = settings.path(CFG.get("projects_root"))
+            if not root:
+                return self.send(200, {"ok": False, "msg": "Set projects_root in config.json first (the folder where new projects go)."})
+            if not name:
+                return self.send(200, {"ok": False, "msg": "Give the project a name."})
+            path = os.path.join(root, name)
+            if os.path.exists(path):
+                return self.send(200, {"ok": False, "msg": "A folder with that name already exists."})
+            os.makedirs(path)
+            first = (body.get("first") or "").strip()
+            with open(os.path.join(path, "TODO.md"), "w", encoding="utf-8") as fh:
+                fh.write("# %s - build plan\n\n**Notes for the coding agent**\n- Do ONE unchecked item per task, then stop.\n\n## Items\n\n" % name +
+                         ("- [ ] %s\n" % first if first else ""))
+            with open(os.path.join(path, ".gitignore"), "w", encoding="utf-8") as fh:
+                fh.write("build/\n__pycache__/\n*.pyc\ntodo-run*.log\n*.bak*\n.plan.md\nsave.json\n.vscode/\n")
+            with lock:
+                CFG["project"] = path
+            settings.save()
+            _media["t"] = 0
+            return self.send(200, {"ok": True, "path": path})
+        if u.path == "/api/project":
+            path = os.path.normpath(body.get("path", ""))
+            if path not in [os.path.normpath(x) for x in list_projects()]:
+                return self.send(400, {"ok": False})
+            with lock:
+                CFG["project"] = path
+            settings.save()
+            _media["t"] = 0
+            return self.send(200, {"ok": True})
+        return self.send(404, {"error": "not found"})
+
+
+def disks():
+    res = []
+    try:
+        import psutil
+        parts = [x.mountpoint for x in psutil.disk_partitions(all=False) if "cdrom" not in (x.opts or "")]
+    except Exception:  # noqa: BLE001
+        parts = [os.path.abspath(os.sep)]
+    for d in parts[:4]:
+        try:
+            u = shutil.disk_usage(d)
+            res.append({"drive": d.rstrip(":\\/") or "/", "free": u.free, "total": u.total})
+        except OSError:
+            pass
+    return res
+
+
+def project_info(path):
+    p = proj(path)
+    t = p.todo()
+    try:
+        last = os.path.getmtime(p.log)
+    except OSError:
+        last = None
+    return {"path": path, "name": os.path.basename(path), "done": t["done"], "open": t["open"], "last_run": last,
+            "git": os.path.isdir(os.path.join(path, ".git")), "current": t["current"]}
+
+
+def append_log(p, msg):
+    try:
+        with open(p.log, "a", encoding="utf-8") as fh:
+            fh.write("[%s] %s\r\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--project")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    if a.project:
+        CFG["project"] = os.path.normpath(a.project)
+    if not CFG.get("project"):
+        CFG["project"] = proj().path
+    port = a.port or CFG.get("port", 8765)
+    try:  # already running? then just open it
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/version" % port, timeout=2):
+            print("The dashboard is already running. Opening it in your browser...", flush=True)
+            webbrowser.open("http://127.0.0.1:%d" % port)
+            return
+    except Exception:  # noqa: BLE001
+        pass
+    set_low_priority()
+    os.makedirs(SNAP_ROOT, exist_ok=True)
+    threading.Thread(target=log_watcher, daemon=True).start()
+    threading.Thread(target=snapshot_watcher, daemon=True).start()
+    control.GET_PROJECT = proj
+    threading.Thread(target=control.watcher, args=(proj, append_log), daemon=True).start()
+    extras.init(CFG=CFG, proj=proj, llama_status=llama_status, control=control, slug=slug, H=H)
+    updates.start()
+    threading.Thread(target=extras.metrics_sampler, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    lc = CFG.get("lan", {})
+    if lc.get("enabled") and lc.get("pin_hash"):
+        ok, msg = extras.start_lan()
+        print("Phone access: %s" % msg, flush=True)
+    srv.daemon_threads = True
+    print("Qwen Live %s: http://127.0.0.1:%d   (project: %s)" % (settings.version(), port, CFG["project"]), flush=True)
+    print("Model server: %s   Close this window to stop the dashboard (the TODO loop keeps running)." % settings.server_url(), flush=True)
+    if not a.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:%d" % port)).start()
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

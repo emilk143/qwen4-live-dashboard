@@ -1,0 +1,62 @@
+{
+  "port": 8765,
+  "user_name": "",
+  "assistant_name": "Qwen",
+  "server": {
+    "url": "http://127.0.0.1:8080",
+    "api_key": "",
+    "model": "",
+    "kind": "auto",
+    "disable_thinking_for_chat": true
+  },
+  "launchers": [],
+  "vision": false,
+  "comfyui": {
+    "path": "",
+    "url": "http://127.0.0.1:8188",
+    "python": "",
+    "cuda_device": "",
+    "extra_args": "",
+    "mcp": true
+  },
+  "projects_root": "",
+  "project": "",
+  "data_dir": "data",
+  "loop": {
+    "agent": "cline",
+    "cline_path": "",
+    "cline_data_dir": "",
+    "check_command": "",
+    "round_timeout_s": 1800,
+    "plan_timeout_s": 420,
+    "max_attempts": 2,
+    "max_rounds": 100,
+    "plan": true,
+    "learn": true,
+    "use_git": true,
+    "repeat_limit": 3,
+    "slow_minutes": 15
+  },
+  "media_folders": [],
+  "screenshot_folders": [],
+  "snapshot": {
+    "enabled": false,
+    "entry": "main.py",
+    "min_interval_s": 180,
+    "timeout_s": 40,
+    "keys": [],
+    "captures": [
+      1.0,
+      3.0,
+      6.0
+    ]
+  },
+  "lan": {
+    "enabled": false
+  },
+  "notify": true,
+  "update_check": {
+    "enabled": true,
+    "repo": "emilk143/qwen4-live-dashboard"
+  }
+}

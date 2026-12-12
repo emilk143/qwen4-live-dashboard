@@ -1,0 +1,1974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qwen Live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--text:#e6e8ee;--mut:#8b93a5;--acc:#6aa9ff;
+--ok:#3fbf7f;--bad:#ef5b5b;--warn:#e7b04a;--edit:#c58cff;--cmd:#4fc3c9;--read:#7f8ba3;--mcp:#f08bc0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+h2{font-size:13px;margin:0 0 8px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;display:flex;align-items:center;gap:8px}
+select,button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--acc)}
+.pill{padding:3px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;white-space:nowrap}
+.pill b{font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--mut)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pulse 1.4s infinite}
+.dot.bad{background:var(--bad)} .dot.warn{background:var(--warn)}
+@keyframes pulse{50%{opacity:.45}}
+.spacer{flex:1}
+main{padding:14px 18px;display:grid;gap:14px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.full{grid-column:1/-1}
+.item{font-size:16px;font-weight:550;margin:2px 0 10px}
+.bar{height:12px;background:var(--panel2);border-radius:6px;overflow:hidden;border:1px solid var(--line);position:relative}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#3d7bd9,var(--acc));transition:width .8s}
+.bar.warn>i{background:linear-gradient(90deg,#b98320,var(--warn))}
+.bar.bad>i{background:linear-gradient(90deg,#a33,var(--bad))}
+.bar.done>i{background:linear-gradient(90deg,#2a8a5a,var(--ok))}
+.barlabel{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);margin:8px 0 4px}
+.steps{display:flex;gap:6px;margin:4px 0 6px}
+.step{flex:1;text-align:center;padding:6px 4px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--mut);font-size:12.5px}
+.step.done{color:var(--ok);border-color:#2b5f45}
+.step.now{color:#fff;border-color:var(--acc);background:#1e2c45;animation:pulse 1.8s infinite}
+.step.fail{color:var(--bad);border-color:#6b2c2c}
+.progrid{display:grid;grid-template-columns:1.3fr 1fr;gap:22px}
+.plan{margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+.plan li{padding:5px 8px;border-left:3px solid var(--line);margin:3px 0;background:var(--panel2);border-radius:0 6px 6px 0;color:var(--mut)}
+.plan li.touched{border-left-color:var(--edit);color:var(--text)}
+.plan li .tick{float:right;font-size:11.5px;color:var(--edit)}
+.remain{max-height:210px;overflow:auto;margin:8px 0 0;padding-left:22px;font-size:13px;color:var(--mut)}
+.remain li{margin:3px 0}
+.note{font-size:12.5px;color:var(--warn);margin-top:6px}
+.feed{height:430px;overflow:auto;font:12.5px/1.45 Consolas,"Cascadia Mono",monospace;background:#0c0e12;border-radius:8px;padding:8px;border:1px solid var(--line)}
+.f{padding:2px 4px;border-radius:4px;white-space:pre-wrap;word-break:break-word}
+.f .tg{display:inline-block;min-width:66px;font-weight:600}
+.f.edit .tg{color:var(--edit)} .f.cmd .tg{color:var(--cmd)} .f.read .tg{color:var(--read)} .f.mcp .tg{color:var(--mcp)} .f.tool .tg{color:var(--acc)}
+.f.say{color:#cfd5e2} .f.loop{color:var(--warn)} .f.round{color:#fff;background:#1e2c45;margin-top:8px;font-weight:600}
+.f.pass,.f.check-pass{color:var(--ok)} .f.fail,.f.check-fail,.f.stop{color:var(--bad)} .f.git{color:#9fd3ff} .f.check{color:var(--mut)}
+.f .res{color:#68708a;display:block;padding-left:70px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.tabs button.on{border-color:var(--acc);background:#1e2c45}
+.diff{max-height:560px;overflow:auto;font:12.5px/1.4 Consolas,"Cascadia Mono",monospace;background:#0c0e12;border-radius:8px;border:1px solid var(--line)}
+.diff .fh{position:sticky;top:0;background:#222838;color:#fff;padding:5px 8px;font-weight:600;border-top:1px solid var(--line)}
+.diff .l{white-space:pre;padding:0 8px;min-height:1.4em}
+.diff .a{background:#11301f;color:#a6e9be} .diff .d{background:#3a1618;color:#f3b0b0} .diff .h{color:#7fb2ff;background:#141b2a}
+.empty{color:var(--mut);padding:14px;font-style:italic}
+.list{max-height:560px;overflow:auto}
+.row{padding:7px 9px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:baseline}
+.row:hover{background:var(--panel2)}
+.row .h{font-family:Consolas,monospace;color:var(--acc)}
+.row .s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .m{color:var(--mut);font-size:12px;white-space:nowrap}
+.big{width:100%;border-radius:8px;border:1px solid var(--line);background:#000;image-rendering:auto;display:block}
+.strip{display:flex;gap:6px;overflow-x:auto;margin-top:6px;padding-bottom:4px}
+.strip img{height:64px;border-radius:5px;border:2px solid transparent;cursor:pointer;background:#000}
+.strip img.on{border-color:var(--acc)}
+.cap{font-size:12px;color:var(--mut);margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;max-height:520px;overflow:auto}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;font-size:11.5px;color:var(--mut);position:relative;min-width:0}
+.tile img{width:100%;height:92px;object-fit:contain;background:repeating-conic-gradient(#20242d 0 25%,#191c23 0 50%) 0 0/14px 14px;border-radius:5px;cursor:zoom-in;image-rendering:pixelated}
+.tile .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);margin-top:4px}
+.tile audio{width:100%;height:30px;margin-top:4px}
+.tile.audio .ic{height:92px;display:flex;align-items:center;justify-content:center;font-size:34px;background:var(--bg);border-radius:5px}
+.new{position:absolute;top:4px;left:4px;background:var(--ok);color:#06140c;font-weight:700;font-size:10px;padding:1px 5px;border-radius:4px}
+.lesson{font-size:13px;color:#cfd5e2}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:20;cursor:zoom-out}
+#zoom img{max-width:92vw;max-height:88vh;image-rendering:pixelated;background:repeating-conic-gradient(#20242d 0 25%,#191c23 0 50%) 0 0/16px 16px}
+.small{font-size:12px;color:var(--mut)}
+
+nav{display:flex;gap:4px;margin-left:8px}
+nav button{border-color:transparent;background:transparent;color:var(--mut)}
+nav button.on{color:#fff;border-color:var(--acc);background:#1e2c45}
+.sys{display:flex;gap:10px;padding:8px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:#12151b}
+.met{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:150px;flex:1}
+.met .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;display:flex;justify-content:space-between;gap:8px}
+.met .v{font-size:15px;font-weight:600;margin:1px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.met{overflow:hidden}
+@media (max-width:1500px){#updated{display:none}}
+.met .bar{height:6px}
+.view:not(.on){display:none!important}
+.ctl{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));padding:14px 18px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+button.primary{background:#1f4f9c;border-color:#2f6fd0}
+button.danger{background:#5a1d1d;border-color:#a33;color:#ffd7d7}
+button.on{background:#1e2c45;border-color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+.ev{font-size:12.5px;color:var(--mut);max-height:150px;overflow:auto;margin-top:6px}
+.ev div{padding:2px 0;border-bottom:1px solid #20242c}
+.modal{position:fixed;inset:0;background:#000a;z-index:50;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.on{display:flex}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(760px,100%);max-height:92vh;overflow:auto}
+.modal textarea{width:100%;box-sizing:border-box;min-height:180px;font:13px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+.playopts{display:flex;flex-wrap:wrap;gap:10px}
+.playopt{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;flex:1 1 260px;min-width:0}
+.playopt b{display:block;margin-bottom:2px}
+.playopt .btns{margin-top:8px}
+.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:3/2;max-height:78vh;margin:0 auto}
+.stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);text-align:center;padding:20px}
+.todoed{list-style:none;margin:0;padding:0;max-height:620px;overflow:auto}
+.todoed li{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid var(--line)}
+.todoed li.cur{background:#1e2c45;border-left:3px solid var(--acc)}
+.todoed li.done .tx{color:var(--mut);text-decoration:line-through}
+.todoed .tx{flex:1;min-width:0;cursor:text;font-size:13px}
+.todoed .tx[contenteditable=true]{outline:1px solid var(--acc);background:#0c0e12;padding:2px 4px;border-radius:4px}
+.todoed .sec{font-size:11px;color:var(--acc);text-transform:uppercase;padding:10px 8px 4px;border:none;letter-spacing:.5px}
+.todoed .nt{display:block;font-size:12px;color:var(--warn)}
+.todoed button{padding:1px 7px;font-size:12px}
+textarea,input[type=text]{width:100%;background:#0c0e12;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
+.pcard{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0;display:flex;gap:12px;align-items:center}
+.pcard.on{border-color:var(--acc)}
+.pcard .bar{flex:0 0 140px}
+pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:640px;overflow:auto}
+.toast{position:fixed;bottom:18px;right:18px;background:#22314f;border:1px solid var(--acc);padding:10px 14px;border-radius:8px;max-width:480px;z-index:30;display:none;white-space:pre-wrap}
+
+.face{width:100%;height:auto;display:block}
+.face .eye{transition:transform .25s}
+.face .pupil{transition:transform .35s}
+.face .lid{transform-origin:center;transform-box:fill-box;transform:scaleY(0);animation:blink 5s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(0)}96%{transform:scaleY(1)}}
+.fs-sleep .lid{animation:none;transform:scaleY(1)}
+.fs-offline .head{fill:#3a3f4b}.fs-offline .lid{animation:none;transform:scaleY(1)}
+.fs-coding .pupil{animation:scan 1.6s infinite}
+@keyframes scan{0%,100%{transform:translateX(-5px)}50%{transform:translateX(5px)}}
+.fs-thinking .pupil{transform:translate(4px,-6px)}
+.fs-checking .pupil{transform:translateY(3px)} .fs-checking .glass{opacity:1}
+.fs-learning .book{opacity:1} .fs-learning .pupil{transform:translateY(5px)}
+.face .glass,.face .book,.face .bubble,.face .spark,.face .tear,.face .zz{opacity:0;transition:opacity .4s}
+.fs-thinking .bubble{opacity:1}.fs-thinking .bubble circle{animation:pulse 1.2s infinite}
+.fs-happy .spark{opacity:1;animation:pulse .8s infinite}.fs-sad .tear{opacity:1}
+.fs-sleep .zz{opacity:1;animation:pulse 2s infinite}
+.face .mouth{transition:d .3s}
+.fs-speaking .mouth{animation:talk .22s infinite alternate}
+@keyframes talk{from{transform:scaleY(.4)}to{transform:scaleY(1.5)}}
+.face .mouth{transform-origin:center;transform-box:fill-box}
+.face .cheek{opacity:.0;transition:opacity .4s}.fs-happy .cheek,.fs-speaking .cheek{opacity:.5}
+#miniFace{width:34px;height:34px}
+.talk{display:grid;gap:14px;grid-template-columns:minmax(260px,360px) minmax(0,1fr);padding:14px 18px}
+.chat{height:440px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px}
+.msg{max-width:85%;padding:8px 12px;border-radius:12px;font-size:14px;white-space:pre-wrap}
+.msg.me{align-self:flex-end;background:#1f4f9c}
+.msg.qwen{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}
+.msg.sys{align-self:center;color:var(--mut);font-size:12.5px;background:none}
+.msg{position:relative}
+.msg .del{display:none;position:absolute;top:-8px;right:-8px;width:20px;height:20px;padding:0;border-radius:50%;font-size:11px;line-height:18px}
+.msg:hover .del{display:block}
+.watch{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:1000px){.watch{grid-template-columns:1fr}}
+.wfeed{max-height:300px;overflow:auto;font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg)}
+.wfeed div{padding:3px 0;border-bottom:1px dashed #ffffff10;word-break:break-word}
+.wfeed .tg{display:inline-block;min-width:44px;font-size:10.5px;font-weight:600;color:var(--acc);margin-right:6px}
+.wfeed .say{color:var(--text)} .wfeed .res{color:var(--mut)}
+.wpic{width:100%;max-height:330px;object-fit:contain;background:#000;border-radius:8px;cursor:zoom-in}
+.wthumbs{display:flex;gap:6px;overflow-x:auto;margin-top:6px}
+.wthumbs img{height:58px;border-radius:5px;border:2px solid transparent;cursor:pointer;background:#000}
+.wthumbs img.on{border-color:var(--acc)}
+.wcode{max-height:320px;overflow:auto}
+.talkTodo{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+.talkTodo li{display:flex;gap:6px;align-items:flex-start;padding:5px 4px;border-bottom:1px solid var(--line);font-size:13px}
+.talkTodo li.cur{background:#1e2c45;border-left:3px solid var(--acc)}
+.talkTodo li span{flex:1;min-width:0}
+.talkTodo button{padding:2px 7px}
+.mic{font-size:18px;width:46px}
+.mic.rec{background:#7a1f1f;border-color:var(--bad);animation:pulse 1s infinite}
+.facesay{font-size:15px;text-align:center;margin:6px 0 10px;min-height:42px}
+
+/* 4. header fits small windows */
+header{flex-wrap:nowrap;overflow-x:auto;gap:10px;padding:8px 14px}
+nav button{white-space:nowrap;padding:5px 9px}
+.pill{flex:0 0 auto}
+@media (max-width:1350px){#updated{display:none}}
+@media (max-width:1180px){h1{display:none}#loopPill .lt{display:none}}
+#modelPill{cursor:pointer}
+.rate{font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 7px;border-radius:999px;border:1px solid currentColor}
+.rate.yes{color:#3fbf7f}.rate.limited{color:#e7b04a}.rate.no{color:#ef5b5b}
+#launcherBtns button.on{border-color:#3fbf7f;box-shadow:0 0 0 1px #3fbf7f inset}
+@media (max-width:1100px){#modelPill{display:none}}
+@media (max-width:760px){#qwenPill{display:none}.sys .met{min-width:130px}}
+/* 5. tidier live screen */
+.hero{display:flex;gap:14px;align-items:flex-start}
+.heroface{flex:0 0 96px}
+.grp{margin:4px 0 8px;border-left:2px solid #2f6fd0;padding-left:8px}
+.grp.old{border-left-color:#3a3f4b}
+.grp>summary{cursor:pointer;color:#fff;font-weight:600;font-family:"Segoe UI",sans-serif;font-size:12.5px;padding:3px 0;list-style:none}
+.grp>summary::before{content:"▸ ";color:var(--mut)}.grp[open]>summary::before{content:"▾ "}
+.grp.old>summary{color:var(--mut);font-weight:500}
+.stephead{margin:8px 0 4px;padding:3px 8px;background:#1b2741;border-radius:5px;color:#cfe0ff;font:600 12.5px "Segoe UI",sans-serif}
+.f.say{font:13px/1.5 "Segoe UI",system-ui,sans-serif;color:#d7dce7;padding:4px 6px;margin:3px 0;background:#141821;border-radius:6px}
+.f.say b{color:#fff}
+.f.say details summary{color:var(--acc);cursor:pointer;font-size:12px}
+/* 6. history */
+.hist svg{width:100%;height:190px;display:block}
+.eta{font-size:13.5px;color:#cfe0ff;margin:6px 0 2px}
+/* 7. game view */
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.cmp .cap{margin-top:2px}
+.gbtns{display:flex;gap:6px;margin:6px 0 0;flex-wrap:wrap}
+/* 10. sparklines */
+.met svg.spark{display:block;width:100%;height:20px;margin-top:3px}
+/* 11. side-by-side diff + syntax */
+.sbs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.sbs .c{white-space:pre;overflow:hidden;text-overflow:ellipsis;padding:0 6px;min-height:1.4em;border-right:1px solid #1d222c}
+.sbs .c.a{background:#11301f}.sbs .c.d{background:#3a1618}.sbs .c.e{background:#10131a}
+.sbs .n,.diff .n{display:inline-block;width:34px;color:#4b5366;text-align:right;margin-right:8px;user-select:none}
+.kw{color:#c58cff}.st{color:#e7c27a}.cm{color:#6b7488;font-style:italic}.nu{color:#7fd1b9}.bi{color:#6aa9ff}
+@media (max-width:1100px){main{grid-template-columns:1fr}.progrid{grid-template-columns:1fr}}
+table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.kv td{padding:3px 6px;border-bottom:1px solid #2a2f3a;vertical-align:top}table.kv td:first-child{color:#8b93a5;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <span id="miniFaceWrap" title="Qwen"></span><h1>Qwen Live</h1><span class="small" id="verTag" title="Qwen Live version"></span><a id="updBadge" class="pill" href="#" style="display:none;color:#e7b04a;text-decoration:none" title="A newer version is out">⬆ Update</a>
+  <select id="proj" title="Project"></select>
+  <nav><button data-v="live" class="on">Live</button><button data-v="play" id="navPlay">Play</button><button data-v="talk">Talk</button><button data-v="control">Control</button><button data-v="todo">TODO list</button><button data-v="projects">Projects</button><button data-v="lessons">Lessons</button><button data-v="history">History</button><button data-v="setup" id="navSetup">Setup</button></nav>
+  <span class="pill" id="loopPill"><span class="dot"></span>Loop</span>
+  <span class="pill" id="qwenPill"><span class="dot"></span>Qwen</span>
+  <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
+  <span class="spacer"></span>
+  <span class="small" id="updated"></span>
+</header>
+<div class="sys" id="sys"></div>
+<main class="view on" id="v-live">
+  <section class="card full">
+    <div class="progrid">
+      <div>
+        <div class="hero"><div class="heroface" id="heroFaceWrap" title="Qwen"></div><div style="flex:1;min-width:0">
+        <h2>Current task <span id="tryInfo" class="pill"></span></h2>
+        <div class="item" id="item">…</div>
+        <div class="small" id="heroSay"></div></div></div>
+        <div class="steps" id="phases"></div>
+        <div class="barlabel"><span id="timeLabel">Time on this try</span><span id="timeVal"></span></div>
+        <div class="bar" id="timeBar"><i style="width:0"></i></div>
+        <div class="barlabel"><span>Plan steps done</span><span id="planVal"></span></div>
+        <div class="bar" id="planBar"><i style="width:0"></i></div>
+        <ul class="plan" id="plan"></ul>
+        <div class="note" id="notes"></div>
+      </div>
+      <div>
+        <h2>Whole TODO list</h2>
+        <div class="barlabel"><span id="todoLabel"></span><span id="todoPct"></span></div>
+        <div class="bar done" id="todoBar"><i style="width:0"></i></div>
+        <div class="eta" id="eta"></div>
+        <div class="barlabel"><span>Recent tries</span><span id="tally"></span></div>
+        <div class="steps" id="recent" style="flex-wrap:wrap"></div>
+        <div class="barlabel"><span>Still to do</span><span id="remainCount"></span></div>
+        <ol class="remain" id="remain"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>What Qwen is doing <span class="small" id="feedInfo"></span><span class="spacer"></span><label class="small"><input type="checkbox" id="showOld"> earlier rounds</label>
+      <span class="spacer"></span><label class="small"><input type="checkbox" id="follow" checked> follow</label></h2>
+    <div class="feed" id="feed"></div>
+  </section>
+
+  <section class="card">
+    <h2>Game view <span class="spacer"></span><button id="renderBtn">Render now</button></h2>
+    <div id="gameMain"></div>
+  </section>
+
+  <section class="card">
+    <h2>Code changes <span class="spacer"></span><label class="small"><input type="checkbox" id="sbsToggle"> side by side</label></h2>
+    <div class="tabs">
+      <button data-t="live" class="on">Live (not committed)</button>
+      <button data-t="commits">Finished items</button>
+      <button data-t="rejected">Undone tries</button>
+    </div>
+    <div id="codeTop" class="small" style="margin-bottom:6px"></div>
+    <div id="code"></div>
+  </section>
+
+  <section class="card">
+    <h2>Art & sound <span class="small" id="artInfo"></span></h2>
+    <div class="tabs" id="artTabs">
+      <button data-a="all" class="on">All</button>
+      <button data-a="Game assets">In the game</button>
+      <button data-a="shots">Screenshots</button>
+    </div>
+    <div class="grid" id="art"></div>
+    <h2 style="margin-top:14px">Latest lesson <span class="small" id="lessonCount"></span></h2>
+    <div class="lesson" id="lesson"></div>
+  </section>
+</main>
+
+<section class="view ctl" id="v-control">
+  <div class="card">
+    <h2>TODO loop</h2>
+    <div id="loopInfo"></div>
+    <div class="btns">
+      <button class="primary" id="startLoop">Start the loop</button>
+      <button class="primary restartBtn" title="Starts Qwen on the TODO list again from the first unfinished item">↻ Restart Qwen on the TODO list</button>
+      <button id="stopAfter">Stop after this task</button>
+      <button id="playBtn">Play the game</button>
+      <button data-open="project">Open project folder</button>
+    </div>
+    <label class="small"><input type="checkbox" class="clearBlocked"> give failed items a fresh start (clear their old "Blocked" notes)</label>
+    <div class="small">Restart: if the loop is running, the current try is stopped and its half-done changes are undone (saved in data\rejected), then Qwen starts again from the first unfinished item. If Qwen itself is off, it is started first.<br>Stop after this task lets Qwen finish (or fail) the item it is on, then stops before the next one. Nothing is cut off halfway.</div>
+    <div class="ev" id="events"></div>
+  </div>
+  <div class="card">
+    <h2>Model server</h2>
+    <div id="modeInfo"></div>
+    <div id="modelInfo"></div>
+    <h3 class="small" style="margin:10px 0 2px">Modes on this PC</h3>
+    <div class="btns" id="launcherBtns"></div>
+    <label class="small"><input type="checkbox" id="resumeLoop" checked> restart the TODO loop after switching</label>
+    <div class="small" style="margin-top:8px">The Setup tab makes one button per mode this PC can run: only models that are downloaded, <b>All GPUs</b> only with two or more NVIDIA cards, and the <b>ComfyUI</b> modes only when ComfyUI is installed. A switch stops the server on the configured port and starts the new mode; modes that need ComfyUI's graphics card close or start it for you. If the loop is running, the switch waits until the current task is finished. (They are kept as <b>"launchers"</b> in config.json, which you can also edit by hand.)</div>
+    <h2 style="margin-top:16px">Qwen Live <span id="aboutVer"></span></h2>
+    <div class="small" id="aboutInfo"></div>
+    <div class="btns"><button id="updCheck">Check for updates</button><button class="primary" id="updRun" style="display:none">Update now</button></div>
+  </div>
+  <div class="card" id="comfyCard" style="display:none">
+    <h2>ComfyUI (audio and video)</h2>
+    <div id="comfyInfo" class="small"></div>
+    <div class="btns"><button id="comfyStart">Start ComfyUI</button><button id="comfyStop">Stop ComfyUI</button><button id="comfySolo" title="For heavy jobs (video) on a PC where ComfyUI and Qwen do not fit together">Stop Qwen, start ComfyUI only</button><a class="pill" id="comfyOpen" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;align-self:center">Open ComfyUI ↗</a></div>
+    <div class="small">The TODO loop gives Qwen the ComfyUI tools (Comfy MCP) only for items that ask to generate images, sound, music or video, and stops with a note if ComfyUI is not running for such an item.</div>
+  </div>
+  <div class="card">
+    <h2>Notifications</h2>
+    <label><input type="checkbox" id="notifyOn"> Windows notifications when an item passes or fails, the loop stops, or Qwen needs you</label>
+    <div class="small" style="margin-top:6px">They pop up in the corner of your screen even when the dashboard page is closed (the dashboard window must be running).</div>
+    <h2 style="margin-top:16px">Voice</h2>
+    <div class="small">Hold <b>Space</b> anywhere on the page (outside text boxes) to talk to Qwen, and let go to send.</div>
+    <label class="small">Narrator: <select id="narrate"><option value="0">Off</option><option value="2">Every 2 minutes</option><option value="5">Every 5 minutes</option><option value="10">Every 10 minutes</option></select></label>
+  </div>
+  <div class="card">
+    <h2>Phone access (home Wi-Fi)</h2>
+    <div id="lanInfo" class="small"></div>
+    <div class="btns"><input type="password" id="lanPin" inputmode="numeric" placeholder="New PIN, 6-12 digits" style="flex:1"><button id="lanSetPin">Set PIN</button></div>
+    <div class="btns"><button class="primary" id="lanToggle">Turn on</button><button id="lanFw">Allow through Windows Firewall</button></div>
+    <div class="small">Only devices on your home network can reach it, and only with the PIN. Wrong PINs lock it for 5 minutes after 5 tries. On the phone you can watch, type to Qwen and use the buttons; the microphone only works on this PC (phones need https for it). Changing these settings only works on this PC.</div>
+  </div>
+  <div class="card">
+    <h2>Free everything</h2>
+    <div class="small">Stops the TODO loop, Cline, the model server on this PC and game test servers, and frees the graphics card and RAM (for gaming, say). A half-done item is undone safely and saved in data\rejected. The same thing: <b>scripts\stop-everything.ps1</b>.</div>
+    <div class="btns"><button class="danger" id="stopAll">Stop everything and free resources</button></div>
+    <pre class="out" id="stopOut" style="display:none"></pre>
+  </div>
+</section>
+
+<section class="view ctl" id="v-setup" style="grid-template-columns:1fr 1fr">
+  <div class="card">
+    <h2>1. System check</h2>
+    <div class="small">Looks at this PC (graphics cards, RAM, processor, disk) and at what is already installed: llama.cpp builds, Qwen 4 model files, other model servers, Node.js, git, Cline. Nothing is changed or deleted.</div>
+    <div class="btns"><input type="text" id="suDir" placeholder="Install folder" style="flex:1" title="Where llama.cpp and the model files go"><button class="primary" id="suScan">Check this PC</button></div>
+    <div id="suSys" class="small"></div>
+  </div>
+  <div class="card">
+    <h2>Already installed</h2>
+    <div class="small">For each part: <b style="color:#3fbf7f">keep</b> it (current and suitable, reused as it is), <b style="color:#e7b04a">replace</b> it (a newer copy is put next to it; your old files are never deleted), or <b>install</b> it.</div>
+    <div id="suAdvice"></div>
+  </div>
+  <div class="card">
+    <h2>2. Recommendation</h2>
+    <div id="suVerdict"></div>
+    <div id="suOptions"></div>
+    <label class="small"><input type="checkbox" id="suVision"> also get vision (Qwen can read screenshots; +0.9 GB, runs on the CPU or the second card)</label><br>
+    <label class="small"><input type="checkbox" id="suFast" checked> add a Fast profile (UD-IQ2_M, shares the big n-gram file)</label>
+    <div class="btns"><button id="suPlan">Update the plan</button></div>
+    <div id="suProfiles" class="small"></div>
+  </div>
+  <div class="card">
+    <h2>3. Download</h2>
+    <div class="small">Only from official sources: llama.cpp from github.com/ggml-org/llama.cpp releases, Qwen 4 from huggingface.co/unsloth/Qwen4-35B-A3B-GGUF. Model files are checked against their SHA-256. Interrupted downloads resume.</div>
+    <div id="suFiles"></div>
+    <div class="btns"><button class="primary" id="suDl">Download</button><button id="suDlStop">Pause</button></div>
+    <div id="suDlLog" class="ev"></div>
+    <h2 style="margin-top:14px">Tools for the TODO loop</h2>
+    <div id="suTools" class="btns"></div>
+  </div>
+  <div class="card full" style="grid-column:1/-1">
+    <h2>4. Autotune</h2>
+    <div class="small">Starts llama.cpp a few times on port 8091 with different settings (how many expert layers stay in RAM, the GPU expert cache, batch size), measures reading and writing speed on a coding-sized prompt and keeps the fastest one that fits in graphics memory. Then it checks that the winner stays stable on a ~20K-token prompt. Takes about 5 to 15 minutes per profile. The model server and the TODO loop must be stopped while it runs.</div>
+    <div class="btns"><button id="suStopSrv">Stop the model server</button><button class="primary" id="suTune">Start autotune</button><button id="suTuneStop">Stop tuning</button><button class="primary" id="suSave">Save launcher + buttons</button></div>
+    <div id="suTune1"></div>
+    <div id="suTuneLog" class="ev"></div>
+  </div>
+  <div class="card full" style="grid-column:1/-1">
+    <h2>5. Optional: vision, ComfyUI, music and video</h2>
+    <div class="small">Extras Qwen can use. Each one says whether <b>this PC</b> can run it next to Qwen, from its graphics cards and RAM and, after autotune, from the measured graphics memory and free RAM while Qwen runs. Downloads come only from huggingface.co/unsloth (vision) and huggingface.co/Comfy-Org (audio and video models); ComfyUI installs with Comfy-Org's comfy-cli.</div>
+    <div id="suPlace" class="note" style="display:none"></div>
+    <div id="suExtras"></div>
+  </div>
+</section>
+<section class="view ctl" id="v-play" style="grid-template-columns:1fr">
+  <div class="card">
+    <h2>Play what Qwen is making <span class="small" id="playProj"></span><span class="spacer"></span><button id="playReload">Refresh</button></h2>
+    <div class="playopts" id="playOpts"><div class="empty">Looking for ways to play…</div></div>
+    <div class="small" id="playBuild" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <h2><span id="playTitle">Player</span><span class="spacer"></span>
+      <button id="playFull" disabled title="Fill the screen (Esc to leave)">⛶ Full screen</button>
+      <button id="playRestart" disabled title="Start the game again from the beginning">↻ Restart</button>
+      <button id="playTab" disabled title="Open it in its own browser tab">Open in new tab</button>
+      <button id="playStop" disabled title="Close the game (stops its sound)">■ Stop</button></h2>
+    <div class="stage" id="stage"><div class="empty" id="stageEmpty">Pick “Play here” above. Browser games and web apps run right here.<br>Click inside the game once so it gets your keyboard.</div></div>
+    <div class="small" style="margin-top:6px">Playing here never changes the project, and Qwen keeps working while you play. Browser games load their engine from the internet the first time.</div>
+  </div>
+</section>
+
+<div class="modal" id="splitModal"><div class="box">
+  <h2 style="margin-top:0" id="splitHead">✂ Split this job into smaller ones</h2>
+  <ul class="small" id="splitTips" style="margin:0 0 8px 18px;padding:0;color:#f2d38b"></ul>
+  <div class="small" id="splitOrig" style="margin-bottom:8px;color:var(--mut)"></div>
+  <div class="small" style="margin-bottom:6px">One job per line. Qwen does them one after another, top to bottom. Edit the lines however you like.</div>
+  <textarea id="splitText"></textarea>
+  <div class="small" id="splitNote" style="margin-top:6px"></div>
+  <div class="btns" id="splitBtns"></div>
+</div></div>
+
+<section class="view ctl" id="v-todo" style="grid-template-columns:1fr">
+  <div class="card">
+    <h2>TODO list <span class="small" id="todoHint"></span><span class="spacer"></span><label class="small"><input type="checkbox" id="hideDone" checked> hide finished items</label><button id="todoUndo" title="Put TODO.md back the way it was before your last change here">↶ Undo last change</button><button id="todoReload">Reload</button></h2>
+    <div class="btns" style="margin-top:0"><button class="primary restartBtn">↻ Restart Qwen on the TODO list</button>
+      <label class="small"><input type="checkbox" class="clearBlocked"> give failed items a fresh start (clear old "Blocked" notes)</label>
+      <span class="small">Or press ▶ on any item to make Qwen start there.</span></div>
+    <div class="btns" style="margin-top:0"><input type="text" id="newItem" placeholder="New item: describe one small, testable change…"><button class="primary" id="addItem">Add to the end</button>
+      <label class="small" title="Before a new item is added, suggest how to break it into Qwen-sized tasks"><input type="checkbox" id="checkItems" checked> check new items first</label></div>
+    <ul class="todoed" id="todoList"></ul>
+    <div class="small" style="margin-top:8px">Click an item's text to edit it (Enter saves, Esc cancels). A backup of TODO.md is saved before every change, in data\todo-backups. While the loop runs, the item it is working on is locked.</div>
+  </div>
+</section>
+
+<section class="view ctl" id="v-projects" style="grid-template-columns:1fr">
+  <div class="card">
+    <h2>Projects</h2>
+    <div id="projList"></div>
+    <h2 style="margin-top:16px">New project</h2>
+    <div class="btns"><input type="text" id="npName" placeholder="Folder name, e.g. Space Dodger" style="flex:1"></div>
+    <div class="btns"><input type="text" id="npFirst" placeholder="First TODO item (optional), e.g. Make a pygame window with a ship that moves with the arrow keys" style="flex:1"><button class="primary" id="npCreate">Create</button></div>
+    <div class="small">Creates the folder with a TODO.md and .gitignore. The loop makes it a git repository on its first run.</div>
+  </div>
+</section>
+
+<section class="view ctl" id="v-lessons" style="grid-template-columns:1.2fr 1fr">
+  <div class="card"><h2>Lessons Qwen has learned <span class="spacer"></span><button data-open="lessons">Open folder</button></h2><pre class="out" id="lessonsAll"></pre></div>
+  <div class="card"><h2>Retry note</h2><pre class="out" id="retryAll"></pre><h2 style="margin-top:12px">Last task it learned from</h2><pre class="out" id="lastTask" style="max-height:360px"></pre></div>
+</section>
+
+<section class="view talk" id="v-talk">
+  <div class="card" style="grid-row:span 3;align-self:start">
+    <div id="bigFaceWrap"></div>
+    <div class="facesay" id="faceSay"></div>
+    <div class="btns" style="justify-content:center">
+      <label class="small"><input type="checkbox" id="speakUpdates" checked> say updates out loud</label>
+      <span class="small" id="speakerNote"></span>
+    </div>
+    <div class="small" style="text-align:center">
+      Voice: <select id="ttsMode"><option value="piper">Offline (Piper)</option><option value="browser">Windows voice</option><option value="off">Muted</option></select>
+      <select id="voicePick" title="Which voice Qwen uses"></select>
+      <span title="How fast Qwen talks">Speed <input type="range" id="voiceSpeed" min="0.6" max="1.6" step="0.05" value="1" style="width:80px;vertical-align:middle"> <span id="voiceSpeedVal">1.0×</span></span>
+      <button id="voiceTest" title="Hear the chosen voice">Test</button>
+      &nbsp;Mic: <select id="sttMode"><option value="whisper">Offline (Whisper)</option><option value="browser">Browser (online)</option></select>
+    </div>
+    <h2 style="margin-top:16px">Redirect Qwen</h2>
+    <textarea id="steerText" rows="4" placeholder="e.g. Don't touch main.py, put the new code in a new file instead. Or: keep the change smaller, just the decorations."></textarea>
+    <div class="btns">
+      <button class="primary" id="steerOnce" title="Qwen reads it when the next try or item starts, once">Use on the next try</button>
+      <button id="steerAlways" title="Added to every item until you clear it">Use on every item</button>
+    </div>
+    <div class="btns"><button class="danger" id="steerNow">Stop this try now and retry with this note</button></div>
+    <div class="small" id="steerInfo"></div>
+  </div>
+  <div class="card">
+    <h2>Talk to Qwen <span class="spacer"></span><button class="primary" id="talkStart2" title="Start the TODO loop from the first unfinished item">▶ Start TODO list</button><button class="restartBtn" title="Stop the current try (undone safely) and start again from the first unfinished item">↻ Restart</button><button id="quickStatus">What are you doing?</button><button id="clearChat" title="Remove all messages from this chat">🗑 Clear chat</button></h2>
+    <div class="chat" id="chat"></div>
+    <div class="btns">
+      <button class="mic" id="micBtn" title="Click, talk, click again">🎤</button>
+      <input type="text" id="chatIn" placeholder="Ask Qwen something… (status questions are answered instantly; other questions make Qwen pause coding for about 20-60 s)" style="flex:1">
+      <button class="primary" id="chatSend">Ask</button>
+      <button id="talkTasks" title="Qwen breaks what you typed (or last said) into small TODO tasks for you to check and add">📋 Make TODO tasks</button>
+    </div>
+    <div class="small">Tip: start with "add a task:" (or "new task", "todo:") to have Qwen break a job into TODO tasks you can check and add. Say "delete item 2" (or "delete the export task") to remove one, "restart" or "start the todo list" to get Qwen going. Hover over a message and press ✕ to remove it. Start with "redirect" (for example "redirect: reuse the existing helper function") to put what you say into the Redirect box instead.</div>
+  </div>
+  <div class="card">
+    <h2>👀 Watch Qwen work <span class="pill" id="wTry"></span><span class="spacer"></span><span class="small" id="wWhen"></span></h2>
+    <div class="item" id="wItem" style="margin-bottom:6px">…</div>
+    <div class="steps" id="wPhases"></div>
+    <div class="watch" style="margin-top:8px">
+      <div>
+        <div class="barlabel"><span>Time on this try</span><span id="wTime"></span></div>
+        <div class="bar" id="wTimeBar"><i style="width:0"></i></div>
+        <div class="barlabel"><span>Plan steps done</span><span id="wPlan"></span></div>
+        <div class="bar" id="wPlanBar"><i style="width:0"></i></div>
+        <h2 style="margin-top:10px;font-size:13px">Right now <span class="spacer"></span><label class="small"><input type="checkbox" id="wFollow" checked> follow</label></h2>
+        <div class="wfeed" id="wFeed"></div>
+      </div>
+      <div>
+        <h2 style="font-size:13px">Latest picture <span class="small" id="wPicCap"></span></h2>
+        <div id="wPicBox"><div class="empty">No pictures yet.</div></div>
+        <div class="wthumbs" id="wThumbs"></div>
+      </div>
+    </div>
+    <h2 style="margin-top:12px;font-size:13px">Code he is changing now <span class="small" id="wCodeTop"></span></h2>
+    <div class="wcode" id="wCode"></div>
+  </div>
+  <div class="card">
+    <h2>Qwen's TODO list <span class="small" id="talkTodoHint"></span><span class="spacer"></span>
+      <button class="primary" id="talkStart" title="Start the TODO loop from the first unfinished item">▶ Start the TODO list</button>
+      <button class="restartBtn" title="Stop the current try (undone safely) and start again from the first unfinished item">↻ Restart Qwen on the TODO list</button>
+      <button id="talkRestartAI" title="Restart Qwen's AI server itself (waits for the current task to finish first)">⏻ Restart Qwen himself</button>
+      <button id="talkUndo" title="Put the TODO list back the way it was before the last change">↶ Undo</button></h2>
+    <ul class="talkTodo" id="talkTodo"></ul>
+    <div class="small" style="margin-top:6px">✕ deletes an item (asks first; ↶ Undo brings it back). ▶ makes Qwen start on that item. The full editor is on the TODO list tab.</div>
+  </div>
+</section>
+
+<section class="view ctl" id="v-history" style="grid-template-columns:1fr">
+  <div class="card hist">
+    <h2>How long each try took <span class="small" id="histStats"></span></h2>
+    <div id="histChart"></div>
+    <div class="small">Green = passed, red = failed. Kept in the dashboard's history folder, so it survives loop restarts.</div>
+  </div>
+  <div class="card">
+    <h2>Speed, graphics cards and memory (last hour)</h2>
+    <div id="bigCharts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px"></div>
+  </div>
+  <div class="card"><h2>Every try</h2><div class="list" id="histList" style="max-height:420px"></div></div>
+</section>
+<div class="toast" id="toast"></div>
+<div id="zoom"><img></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fileUrl = (p, m) => '/file?p=' + encodeURIComponent(p) + (m ? '&m=' + Math.round(m) : '');
+const parseTs = t => t ? new Date(t.replace(' ', 'T')).getTime() / 1000 : null;
+const fmtDur = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`; };
+const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
+async function get(u) { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); }
+
+let S = null, codeTab = 'live', artTab = 'all', lastFeedKey = '', MEDIA = null, selRender = null, selFrame = 0;
+
+// ---------------------------------------------------------------- state / progress
+async function pollState() {
+  try { S = await get('/api/state'); renderState(); $('#updated').textContent = 'updated ' + new Date().toLocaleTimeString(); }
+  catch (e) { $('#updated').textContent = 'dashboard server not reachable'; }
+}
+function bar(el, frac, cls) { el.className = 'bar' + (cls ? ' ' + cls : ''); el.firstElementChild.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
+
+function renderState() {
+  // projects
+  const sel = $('#proj');
+  if (sel.options.length !== S.projects.length) sel.innerHTML = S.projects.map(p => `<option value="${esc(p)}">${esc(p.split('\\').pop())}</option>`).join('');
+  sel.value = S.project;
+  // pills
+  const L = S.llama || {};
+  const logFresh = S.log_age != null && S.log_age < 300;
+  const loopOn = S.run_state === 'running';
+  $('#loopPill').innerHTML = `<span class="dot ${loopOn ? (logFresh || L.busy ? 'on' : 'warn') : 'bad'}"></span>Loop: <b>${loopOn ? 'running' : S.run_state === 'ended' ? 'stopped' : 'unknown'}</b>` +
+    (S.log_age != null ? `<span class="lt"> · log ${fmtDur(S.log_age)} ago</span>` : '');
+  let q = !L.up ? 'offline' : L.busy ? (L.tps ? `writing ${L.tps} tok/s` : 'thinking') : 'idle';
+  if (L.up && L.busy && L.prompt_tokens) q += ` · context ${Math.round(L.prompt_tokens / 1000)}k/${Math.round(L.n_ctx / 1000)}k`;
+  $('#qwenPill').innerHTML = `<span class="dot ${!L.up ? 'bad' : L.busy ? 'on' : ''}"></span>Qwen: <b>${q}</b>`;
+  const MI = S.model || {};
+  $('#modelPill').style.display = L.up && MI.model ? '' : 'none';
+  if (L.up && MI.model) {
+    const fam = MI.family ? 'Qwen 4' : esc(MI.model).slice(0, 24);
+    $('#modelPill').innerHTML = `${fam}${MI.quant ? ' <b>' + esc(MI.quant.replace('UD-', '')) + '</b>' : ''}${MI.n_ctx ? ' · ' + Math.round(MI.n_ctx / 1024) + 'K' : ''}${MI.mode ? ' · ' + esc(MI.mode) : ''}`;
+    $('#modelPill').title = modelLines(MI).map(x => x[0] + ': ' + x[1].replace(/<[^>]+>/g, '')).join('\n') + '\n(click for the Control tab)';
+  }
+
+  // current task
+  const T = S.todo, R = S.current;
+  const sameItem = R && T.current && R.item && T.current.startsWith(R.item.replace(/\.\.\.$/, '').slice(0, 60));
+  $('#item').textContent = T.current || 'All TODO items are done 🎉';
+  const running = R && R.result === 'running' && loopOn;
+  $('#tryInfo').textContent = R ? `try ${R.attempt} of ${S.limits.max_attempts} · round ${R.round}` : '';
+  const order = ['planning', 'working', 'checking', 'learning', 'finishing'];
+  const names = {planning: 'Plan', working: 'Code', checking: 'Check', learning: 'Lesson', finishing: R && R.result === 'failed' ? 'Undo' : 'Commit'};
+  const ph = R ? R.phase : '';
+  const idx = order.indexOf(ph);
+  $('#phases').innerHTML = order.map((p, i) => {
+    let c = '';
+    if (R) {
+      if (R.result === 'failed' && (p === 'finishing' || (i === idx))) c = 'fail';
+      else if (i < idx || (R.result === 'passed' && i <= idx)) c = 'done';
+      else if (i === idx && running) c = 'now';
+    }
+    if (p === 'learning' && R && R.result === 'passed' && idx < 3) c = '';
+    return `<div class="step ${c}">${names[p]}</div>`;
+  }).join('');
+
+  // time bar
+  const now = S.now;
+  if (R && running) {
+    let start, limit, label;
+    if (R.phase === 'planning' || (!R.work_start && R.phase === 'starting')) { start = parseTs(R.start); limit = S.limits.plan_s; label = 'Planning time (limit ' + fmtDur(limit) + ')'; }
+    else { start = parseTs(R.work_start || R.start); limit = S.limits.try_s; label = 'Time on this try (limit ' + fmtDur(limit) + ')'; }
+    const el = now - start;
+    $('#timeLabel').textContent = label;
+    $('#timeVal').textContent = `${fmtDur(el)} of ${fmtDur(limit)} · round started ${fmtDur(now - parseTs(R.start))} ago`;
+    bar($('#timeBar'), el / limit, el / limit > .85 ? 'bad' : el / limit > .6 ? 'warn' : '');
+  } else if (R) {
+    $('#timeLabel').textContent = 'Last try';
+    $('#timeVal').textContent = R.result === 'passed' ? `passed in ${R.mins} min` : R.result === 'failed' ? `failed after ${R.mins} min` : '';
+    bar($('#timeBar'), 1, R.result === 'passed' ? 'done' : R.result === 'failed' ? 'bad' : '');
+  }
+
+  // plan steps, marked when Qwen edited a file the step names
+  const edited = new Set();
+  if (R) for (const f of S.feed) if (f.r === R.round && f.kind === 'edit') {
+    const m = (f.text || '').match(/[\w.-]+\.(py|md|json|ps1|txt|html|js|css|toml|cfg)/gi); if (m) m.forEach(x => edited.add(x.toLowerCase()));
+  }
+  const steps = [];
+  if (S.plan) {
+    const lines = S.plan.split(/\r?\n/); let cur = null;
+    for (const l of lines) {
+      const m = l.match(/^\s*(?:#+\s*)?(?:\*\*)?(?:Step\s*)?(\d+)[.):]\s*(.*)$/i);
+      if (m) { cur = {n: m[1], text: m[2].replace(/\*\*/g, ''), body: l}; steps.push(cur); }
+      else if (cur) cur.body += '\n' + l;
+    }
+  }
+  let touched = 0;
+  // the highest step number Qwen has talked about in this round = the step it is on; earlier steps are done
+  let onStep = 0;
+  if (R) for (const f of S.feed) if (f.r === R.round && f.kind === 'say') {
+    for (const m of (f.text || '').matchAll(/\bstep\s*(\d)\b/gi)) onStep = Math.max(onStep, +m[1]);
+  }
+  if (onStep > steps.length) onStep = steps.length;
+  window.ON_STEP = onStep; window.PLAN_STEPS = steps;
+  $('#plan').innerHTML = steps.length ? steps.map(s => {
+    const files = (s.body.match(/[\w.-]+\.(py|md|json|ps1|txt|html|js|css|toml|cfg)/gi) || []).map(x => x.toLowerCase()).filter(x => x !== 'todo.md' && x !== 'check.ps1');
+    const hit = files.some(f => edited.has(f));
+    const isCheck = /check\.ps1|ALL CHECKS PASSED/i.test(s.body) && !files.length;
+    const checkDone = isCheck && R && R.checks && R.checks.some(c => c.startsWith('ALL CHECKS PASSED'));
+    const passedBy = +s.n < onStep, now = +s.n === onStep && running;
+    const done = checkDone || passedBy || (R && R.result === 'passed');
+    if (done) touched++;
+    const tick = done ? (checkDone ? 'passed ✓' : 'done ✓') : now ? 'working on it…' : hit ? 'edited ✎' : '';
+    return `<li class="${done || hit || now ? 'touched' : ''}"><span class="tick">${tick}</span>${esc(s.n)}. ${esc(s.text.slice(0, 220))}</li>`;
+  }).join('') : `<li>${R && R.phase === 'planning' ? 'Qwen is writing the plan…' : 'No plan file for this try (Qwen works without one).'}</li>`;
+  $('#planVal').textContent = steps.length ? `${touched} of ${steps.length}` : '—';
+  bar($('#planBar'), steps.length ? touched / steps.length : 0, touched && touched === steps.length ? 'done' : '');
+  const notes = [...(T.notes || [])];
+  if (S.retry_note && R && R.attempt > 1) notes.push('Retry note: ' + S.retry_note.split(/\r?\n/).filter(Boolean).join(' / '));
+  $('#notes').innerHTML = notes.map(esc).join('<br>');
+
+  // TODO list
+  const total = T.done + T.open;
+  $('#todoLabel').textContent = `${T.done} done · ${T.open} left · ${total} total`;
+  $('#todoPct').textContent = total ? Math.round(100 * T.done / total) + '%' : '';
+  bar($('#todoBar'), total ? T.done / total : 0, 'done');
+  $('#remainCount').textContent = T.next.length + ' after the current one';
+  $('#remain').innerHTML = T.next.map(x => `<li>${esc(x.length > 160 ? x.slice(0, 160) + '…' : x)}</li>`).join('');
+  const rs = S.rounds.filter(r => r.result !== 'running').slice(-14);
+  const pass = S.rounds.filter(r => r.result === 'passed').length, fail = S.rounds.filter(r => r.result === 'failed').length;
+  if (!HIST || !HIST.stats.tries) $('#tally').textContent = `${pass} passed · ${fail} failed (this log)`;
+  if (!HIST || !HIST.history.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins || ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins ?? ''}m</div>`).join('');
+
+  // feed
+  const key = S.feed.length + ':' + (S.feed.length ? JSON.stringify(S.feed[S.feed.length - 1]) : '');
+  if (key !== lastFeedKey) {
+    lastFeedKey = key;
+    $('#feed').innerHTML = renderFeed();
+    if ($('#follow').checked) $('#feed').scrollTop = 1e9;
+  }
+  $('#feedInfo').textContent = R ? `round ${R.round}` : '';
+  $('#lesson').textContent = S.last_lesson || 'No lessons yet.';
+  $('#lessonCount').textContent = S.lesson_count ? `(${S.lesson_count} saved)` : '';
+  $('#renderBtn').textContent = S.snap.running ? 'Rendering…' : 'Render now';
+  $('#renderBtn').disabled = S.snap.running;
+}
+
+
+// ---------------------------------------------------------------- 5. feed grouped by round and plan step
+const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+function renderFeed() {
+  const labels = {edit: 'EDIT', cmd: 'RUN', read: 'READ', mcp: 'ART/SFX', tool: 'TOOL'};
+  const groups = [];
+  for (const f of S.feed) { if (!groups.length || groups[groups.length - 1].r !== f.r) groups.push({r: f.r, items: []}); groups[groups.length - 1].items.push(f); }
+  const cur = S.current ? S.current.round : null;
+  const steps = window.PLAN_STEPS || [];
+  return groups.map(g => {
+    const isCur = g.r === cur;
+    if (!isCur && !$('#showOld').checked) return '';
+    const round = S.rounds.find(x => x.round === g.r);
+    let html = '', sayBuf = [], seenStep = 0;
+    const flush = () => {
+      if (!sayBuf.length) return;
+      const lines = sayBuf.join('\n').split('\n');
+      const body = lines.length > 8 ? md(lines.slice(0, 6).join('\n')) + `<details><summary>${lines.length - 6} more lines</summary>${md(lines.slice(6).join('\n'))}</details>` : md(lines.join('\n'));
+      html += `<div class="f say">${body}</div>`; sayBuf = [];
+    };
+    for (const f of g.items) {
+      if (f.kind === 'say') {
+        if (isCur) for (const m of (f.text || '').matchAll(/\bstep\s*(\d)\b/gi)) {
+          const n = +m[1];
+          if (n > seenStep && n <= Math.max(steps.length, 9)) { flush(); seenStep = n; const st = steps.find(x => +x.n === n); html += `<div class="stephead">Step ${n}${st ? ': ' + esc(st.text.slice(0, 120)) : ''}</div>`; }
+        }
+        sayBuf.push(f.text); continue;
+      }
+      flush();
+      if (f.tool) { html += `<div class="f ${f.kind}"><span class="tg">${labels[f.kind] || f.tool}</span>${esc(f.text)}${f.result ? `<span class="res">⎿ ${esc(f.result)}</span>` : ''}</div>`; continue; }
+      const t = f.t ? `<span class="small">${f.t.slice(11)}</span> ` : '';
+      html += `<div class="f ${f.kind}">${t}${esc(f.text)}</div>`;
+    }
+    flush();
+    if (!g.r) return `<details class="grp old"><summary>Before the first round</summary>${html}</details>`;
+    const title = round ? `Round ${round.round} · try ${round.attempt} · ${esc(shortItem(round.item))} · ${round.result === 'running' ? 'in progress' : round.result + (round.mins ? ' in ' + round.mins + ' min' : '')}` : 'Round ' + g.r;
+    return `<details class="grp ${isCur ? '' : 'old'}" ${isCur ? 'open' : ''}><summary>${title}</summary>${html}</details>`;
+  }).join('') || '<div class="empty">Nothing yet in this round.</div>';
+}
+$('#showOld').onchange = () => { lastFeedKey = ''; renderState(); };
+
+// ---------------------------------------------------------------- code
+const KW = /\b(def|class|return|if|elif|else|for|while|in|not|and|or|import|from|as|with|try|except|finally|raise|pass|break|continue|lambda|yield|async|await|None|True|False|self|global|function|const|let|var|param|foreach)\b/g;
+function hl(line) {
+  // light syntax colours for Python / JS / PowerShell, one line at a time
+  let out = '', i = 0;
+  const m = line.match(/^(.*?)((#|\/\/).*)$/);
+  let code = line, cm = '';
+  if (m && !/["']/.test(m[1].replace(/(["'])(?:(?!\1).)*\1/g, ''))) { code = m[1]; cm = m[2]; }
+  out = esc(code).replace(/(&quot;|')(?:(?!\1).)*?\1/g, x => `<span class="st">${x}</span>`)
+    .replace(KW, '<span class="kw">$1</span>').replace(/\b(\d+\.?\d*)\b/g, '<span class="nu">$1</span>')
+    .replace(/\b(print|len|range|int|float|str|list|dict|set|min|max|abs|round|isinstance|pygame)\b/g, '<span class="bi">$1</span>');
+  return out + (cm ? `<span class="cm">${esc(cm)}</span>` : '');
+}
+function sideBySide(text) {
+  const out = []; let del = [], add = [], ln = 0, rn = 0;
+  const flushRows = () => {
+    const n = Math.max(del.length, add.length);
+    for (let i = 0; i < n; i++) {
+      const d = del[i], a = add[i];
+      out.push(`<div class="c ${d ? 'd' : 'e'}">${d ? `<span class="n">${d[0]}</span>${hl(d[1])}` : ''}</div><div class="c ${a ? 'a' : 'e'}">${a ? `<span class="n">${a[0]}</span>${hl(a[1])}` : ''}</div>`);
+    }
+    del = []; add = [];
+  };
+  let html = '';
+  const end = () => { flushRows(); if (out.length) { html += `<div class="sbs">${out.join('')}</div>`; out.length = 0; } };
+  for (const l of text.split('\n')) {
+    if (l.startsWith('diff --git')) { end(); const m = l.match(/ b\/(.*)$/); html += `<div class="fh">${esc(m ? m[1] : l)}</div>`; continue; }
+    if (/^(index |--- |\+\+\+ |new file mode|deleted file mode|similarity|rename )/.test(l)) continue;
+    if (l.startsWith('@@')) { flushRows(); const m = l.match(/-(\d+).*\+(\d+)/); if (m) { ln = +m[1]; rn = +m[2]; } out.push(`<div class="c h" style="grid-column:1/3;color:#7fb2ff;background:#141b2a">${esc(l)}</div>`); continue; }
+    if (l.startsWith('-')) { del.push([ln++, l.slice(1)]); continue; }
+    if (l.startsWith('+')) { add.push([rn++, l.slice(1)]); continue; }
+    flushRows();
+    const t = l.slice(1); out.push(`<div class="c"><span class="n">${ln++}</span>${hl(t)}</div><div class="c"><span class="n">${rn++}</span>${hl(t)}</div>`);
+  }
+  end();
+  return html;
+}
+function diffHtml(text) {
+  if (!text || !text.trim()) return '';
+  if (localStorage.getItem('qwen-sbs') === '1') return sideBySide(text);
+  const out = [];
+  for (const l of text.split('\n')) {
+    if (l.startsWith('diff --git')) { const m = l.match(/ b\/(.*)$/); out.push(`<div class="fh">${esc(m ? m[1] : l)}</div>`); continue; }
+    if (/^(index |--- |\+\+\+ |new file mode|deleted file mode|similarity|rename )/.test(l)) continue;
+    const c = l.startsWith('@@') ? 'h' : l.startsWith('+') ? 'a' : l.startsWith('-') ? 'd' : '';
+    out.push(`<div class="l ${c}">${c === 'h' ? esc(l) : (esc(l[0] || ' ') + hl(l.slice(1)))}</div>`);
+  }
+  return out.join('');
+}
+let lastLiveKey = '';
+async function pollCode() {
+  if (document.hidden && lastLiveKey) return;
+  try {
+    if (codeTab === 'live') {
+      const w = await get('/api/worktree');
+      if (!w.git) { $('#code').innerHTML = '<div class="empty">This project is not a git repository.</div>'; return; }
+      const k = w.key + w.untracked.length;
+      if (k === lastLiveKey) return; lastLiveKey = k;
+      const files = w.status.filter(s => !s.endsWith('TODO.md'));
+      $('#codeTop').textContent = `HEAD ${w.head} · ${files.length} changed file(s) since the last finished item` + (w.todo_diff ? ' · TODO.md edited' : '');
+      let html = diffHtml(w.diff);
+      for (const u of w.untracked) {
+        if (u.text != null) html += `<div class="fh">${esc(u.path)} (new file)</div>` + u.text.split('\n').map(l => `<div class="l a">+${esc(l)}</div>`).join('');
+        else html += `<div class="fh">${esc(u.path)} (new file)</div>` + (u.media && /\.(png|jpe?g|gif|webp)$/i.test(u.path) ? `<div class="l"><img src="${fileUrl(u.file, Date.now())}" style="max-height:120px"></div>` : '');
+      }
+      $('#code').innerHTML = `<div class="diff">${html || '<div class="empty">No code changes right now. Qwen is reading or planning, or the last item was just committed.</div>'}</div>`;
+    }
+  } catch (e) {}
+}
+async function showCommits() {
+  lastLiveKey = '';
+  const d = await get('/api/commits');
+  if (codeTab === 'commits') {
+    $('#codeTop').textContent = 'Each finished item is one commit. Click one to see its changes.';
+    $('#code').innerHTML = `<div class="list">${d.commits.map(c => `<div class="row" data-h="${c.hash}"><span class="h">${c.hash}</span><span class="s" title="${esc(c.subject)}">${esc(c.subject.replace(/^Done: /, ''))}</span><span class="m">${esc(c.stat.replace(/ changed|insertions?|deletions?/g, '').replace(/\(\+\)/, '+').replace(/\(-\)/, '−'))} · ${ago(c.time)}</span></div>`).join('')}</div><div id="detail"></div>`;
+    $('#code').querySelectorAll('.row').forEach(r => r.onclick = async () => {
+      const t = await get('/api/show?h=' + r.dataset.h);
+      const [head, ...rest] = t.split('\ndiff --git');
+      $('#detail').innerHTML = `<pre class="small" style="white-space:pre-wrap">${esc(head.split('\n').slice(0, 6).join('\n'))}</pre>${await beforeAfter(r.dataset.h)}<div class="diff">${diffHtml(rest.length ? 'diff --git' + rest.join('\ndiff --git') : '')}</div>`;
+      $('#detail').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    });
+  } else if (codeTab === 'rejected') {
+    $('#codeTop').textContent = 'Failed tries the loop undid (kept in data\\rejected, never deleted). Click one to see what Qwen tried.';
+    $('#code').innerHTML = d.rejected.length ? `<div class="list">${d.rejected.map(r => `<div class="row" data-n="${esc(r.name)}"><span class="s">${esc(r.name)}</span><span class="m">${ago(r.time)}</span></div>`).join('')}</div><div id="detail"></div>` : '<div class="empty">No undone tries yet.</div>';
+    $('#code').querySelectorAll('.row').forEach(r => r.onclick = async () => {
+      const t = await get('/api/rejected?name=' + encodeURIComponent(r.dataset.n));
+      $('#detail').innerHTML = `<div class="small" style="margin:8px 0">${t.files.map(esc).join(' · ')}</div><div class="diff">${diffHtml(t.patch) || '<div class="empty">No patch (only new files were moved).</div>'}</div>`;
+    });
+  }
+}
+document.querySelectorAll('.tabs button[data-t]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button[data-t]').forEach(x => x.classList.toggle('on', x === b));
+  codeTab = b.dataset.t; $('#code').innerHTML = ''; lastLiveKey = '';
+  if (codeTab === 'live') pollCode(); else showCommits();
+});
+
+// ---------------------------------------------------------------- media
+async function pollMedia() {
+  if (document.hidden && MEDIA) return;
+  try { MEDIA = await get('/api/media'); renderGame(); renderArt(); } catch (e) {}
+}
+function renderGame() {
+  const R = MEDIA.renders, shots = MEDIA.shots.filter(s => s.source === 'Browser test');
+  if (!selRender || !R.find(r => r.id === selRender)) { selRender = R.length ? R[0].id : null; selFrame = 0; }
+  const r = R.find(x => x.id === selRender);
+  let html = '';
+  if (r && r.frames.length) {
+    const fr = r.frames[Math.min(selFrame, r.frames.length - 1)];
+    const when = r.id.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/, '$4:$5:$6');
+    const before = R.find(x => x.frames.length && x.head && r.head && x.head !== r.head && x.id < r.id);
+    html += `<div class="gbtns"><button id="flipBtn">${FLIP ? '⏸ Pause' : '▶ Play'}</button><button id="cmpBtn" class="${CMP ? 'on' : ''}" ${before ? '' : 'disabled title="Needs a render from older code"'}>Before / after</button></div>`;
+    if (CMP && before) {
+      const bf = before.frames[Math.min(selFrame, before.frames.length - 1)];
+      html += `<div class="cmp"><div><img class="big" id="cmpBefore" src="${fileUrl(bf)}" data-z="1"><div class="cap">Before: code ${esc(before.head)} (${before.id.slice(9, 11)}:${before.id.slice(11, 13)})</div></div>
+        <div><img class="big" id="bigFrame" src="${fileUrl(fr)}" data-z="1"><div class="cap">Now: code ${esc(r.head)} (${r.id.slice(9, 11)}:${r.id.slice(11, 13)})</div></div></div>`;
+    } else html += `<img class="big" id="bigFrame" src="${fileUrl(fr)}" data-z="1">`;
+    html += `
+      <div class="cap">Headless render of the game at ${when} (${esc(r.reason)}, code ${esc(r.head || '')}) · frame ${selFrame + 1} of ${r.frames.length}: ${esc(fr.split('\\').pop())}</div>
+      <div class="strip">${r.frames.map((f, i) => `<img src="${fileUrl(f)}" data-fi="${i}" class="${i === selFrame ? 'on' : ''}">`).join('')}</div>
+      <div class="cap">Earlier renders: ${R.slice(0, 8).map(x => `<a href="#" data-ri="${x.id}" style="color:${x.id === selRender ? '#fff' : 'var(--acc)'}">${x.id.slice(9, 11)}:${x.id.slice(11, 13)}${x.frames.length ? '' : ' ✗'}</a>`).join(' · ')}</div>`;
+  } else if (r) {
+    html += `<div class="empty">The last render did not produce a picture (the game may not start with the current code).</div><pre class="small" style="white-space:pre-wrap;max-height:160px;overflow:auto">${esc(r.log)}</pre>`;
+  } else html += `<div class="empty">No render yet. One runs a few seconds after the dashboard starts, then after code changes (at most every 3 minutes). Press Render now for one at any time.</div>`;
+  if (S && S.snap.error) html += `<div class="note">${esc(S.snap.error)}</div>`;
+  if (shots.length) html += `<h2 style="margin-top:14px">Browser test screenshots <span class="small">${ago(shots[0].mtime)}</span></h2><div class="strip">${shots.slice(0, 12).map(s => `<img src="${fileUrl(s.path, s.mtime)}" title="${esc(s.name)} · ${ago(s.mtime)}" data-z="1" style="height:84px">`).join('')}</div>`;
+  $('#gameMain').innerHTML = html;
+  $('#gameMain').querySelectorAll('[data-fi]').forEach(i => i.onclick = () => { selFrame = +i.dataset.fi; FLIP = false; renderGame(); });
+  const fb = $('#flipBtn'); if (fb) fb.onclick = () => { FLIP = !FLIP; renderGame(); };
+  const cb = $('#cmpBtn'); if (cb) cb.onclick = () => { CMP = !CMP; renderGame(); };
+  $('#gameMain').querySelectorAll('[data-ri]').forEach(a => a.onclick = e => { e.preventDefault(); selRender = a.dataset.ri; selFrame = 0; renderGame(); });
+}
+let FLIP = true, CMP = false;
+setInterval(() => {
+  // flipbook: step through the render's frames without rebuilding the panel
+  if (!FLIP || !MEDIA || VIEW !== 'live' || document.hidden) return;
+  const r = MEDIA.renders.find(x => x.id === selRender); if (!r || r.frames.length < 2) return;
+  selFrame = (selFrame + 1) % r.frames.length;
+  const big = $('#bigFrame'); if (big) big.src = fileUrl(r.frames[selFrame]);
+  const before = CMP && MEDIA.renders.find(x => x.frames.length && x.head && r.head && x.head !== r.head && x.id < r.id);
+  if (before && $('#cmpBefore')) $('#cmpBefore').src = fileUrl(before.frames[Math.min(selFrame, before.frames.length - 1)]);
+  $('#gameMain').querySelectorAll('[data-fi]').forEach(i => i.classList.toggle('on', +i.dataset.fi === selFrame));
+}, 900);
+let artKey = '';
+function renderArt() {
+  let items = artTab === 'shots' ? MEDIA.shots : MEDIA.art.filter(a => artTab === 'all' || a.source === artTab);
+  const k = artTab + items.map(i => i.path + i.mtime).join('|');
+  if (k === artKey) return; artKey = k;
+  $('#artInfo').textContent = `newest first · ${MEDIA.art_total} files watched`;
+  const fresh = Date.now() / 1000 - 1800;
+  $('#art').innerHTML = items.length ? items.map(i => {
+    const nw = i.mtime > fresh ? '<span class="new">NEW</span>' : '';
+    const meta = `<div class="nm" title="${esc(i.rel)}">${esc(i.name)}</div><div>${esc(i.source)} · ${ago(i.mtime)}</div>`;
+    if (i.type === 'image') return `<div class="tile">${nw}<img loading="lazy" src="${fileUrl(i.path, i.mtime)}" data-z="1">${meta}</div>`;
+    if (i.type === 'audio') return `<div class="tile audio">${nw}<div class="ic">🔊</div>${meta}<audio controls preload="none" src="${fileUrl(i.path, i.mtime)}"></audio></div>`;
+    return `<div class="tile">${nw}<video src="${fileUrl(i.path, i.mtime)}" controls preload="none" style="width:100%;height:92px"></video>${meta}</div>`;
+  }).join('') : '<div class="empty">Nothing here yet.</div>';
+}
+document.querySelectorAll('#artTabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#artTabs button').forEach(x => x.classList.toggle('on', x === b));
+  artTab = b.dataset.a; artKey = ''; if (MEDIA) renderArt();
+});
+document.addEventListener('click', e => {
+  if (e.target.dataset && e.target.dataset.z) { $('#zoom img').src = e.target.src; $('#zoom').style.display = 'flex'; }
+});
+$('#zoom').onclick = () => $('#zoom').style.display = 'none';
+$('#renderBtn').onclick = async () => { await fetch('/api/render', {method: 'POST'}); pollState(); setTimeout(pollMedia, 15000); setTimeout(pollMedia, 30000); };
+$('#proj').onchange = async e => {
+  await fetch('/api/project', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: e.target.value})});
+  lastFeedKey = ''; lastLiveKey = ''; artKey = ''; selRender = null; pollState(); pollCode(); pollMedia();
+};
+
+
+// ---------------------------------------------------------------- views
+let VIEW = 'live';
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  VIEW = b.dataset.v;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + VIEW));
+  if (VIEW === 'talk') loadSteer();
+  if (VIEW === 'play') loadPlay();
+  if (VIEW === 'talk') { loadTalkTodo(); wFeedKey = ''; wCodeKey = ''; renderWatch(); renderWatchPics(); pollWatchCode(); }
+  if (VIEW === 'history') { renderHist(); pollMetrics(); }
+  if (VIEW === 'control') loadLan();
+  if (VIEW === 'todo') loadTodo(); if (VIEW === 'projects') loadProjects(); if (VIEW === 'lessons') loadLessons();
+});
+// When the dashboard page is updated on disk, offer a reload (so new features show up without hunting for Ctrl+F5)
+let PAGE_VER = null;
+async function checkVersion() {
+  try {
+    const v = (await get('/api/version')).v;
+    if (PAGE_VER === null) PAGE_VER = v;
+    else if (v !== PAGE_VER && !$('#updBar')) {
+      const b = document.createElement('div'); b.id = 'updBar';
+      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;background:#1f4f9c;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 6px 24px #0008;display:flex;gap:12px;align-items:center';
+      b.innerHTML = '✨ The dashboard was updated with new features. <button class="primary" onclick="location.reload()">Reload now</button><button onclick="this.parentNode.remove()">Later</button>';
+      document.body.appendChild(b);
+    }
+  } catch (e) {}
+}
+setTimeout(() => { checkVersion(); setInterval(checkVersion, 20000); }, 1500);
+function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms || 6000); }
+async function post(u, b) { const r = await fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b || {})}); return r.json(); }
+const GB = b => (b / 1073741824).toFixed(1);
+
+// ---------------------------------------------------------------- system strip + control
+let SYS = null;
+async function pollSys() {
+  try { SYS = await get('/api/system'); } catch (e) { return; }
+  const L = (S && S.llama) || {};
+  const m = [];
+  const met = (k, v, frac, extra, cls, sp) => `<div class="met"><div class="k"><span>${k}</span><span>${extra || ''}</span></div><div class="v">${v}</div><div class="bar ${cls || ''}"><i style="width:${Math.min(100, Math.max(0, frac * 100))}%"></i></div>${sp || ''}</div>`;
+  const lvl = f => f > .9 ? 'bad' : f > .75 ? 'warn' : '';
+  if (SYS.cpu != null) m.push(met('CPU', SYS.cpu.toFixed(0) + '%', SYS.cpu / 100, SYS.cpu_name || '', lvl(SYS.cpu / 100), spark('cpu', 100, '#4fc3c9')));
+  if (SYS.ram_total) m.push(met('RAM', `${GB(SYS.ram_used)} / ${GB(SYS.ram_total)} GB`, SYS.ram_used / SYS.ram_total, SYS.llama && SYS.llama.rss ? 'Qwen ' + GB(SYS.llama.rss) + ' GB' : '', lvl(SYS.ram_used / SYS.ram_total), spark('ram', SYS.ram_total / 1073741824, '#f08bc0')));
+  SYS.gpus.forEach((g, i) => m.push(met(g.name, `${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(1)} GB`, g.mem_used / g.mem_total, `${g.util}% · ${g.temp}°C${g.power ? ' · ' + Math.round(g.power) + 'W' : ''}`, lvl(g.mem_used / g.mem_total), spark('g' + i + '_util', 100, i ? '#e7b04a' : '#3fbf7f'))));
+  const wt = L.busy && L.tps ? L.tps : null, rt = L.busy && L.read_tps ? L.read_tps : null;
+  m.push(met('Qwen speed', `${wt != null ? wt : '–'} write · ${rt != null ? Math.round(rt) : '–'} read`, Math.min(1, (wt || 0) / 90), 'tok/s' + (L.last_tps ? ` · last ${L.last_tps}/${Math.round(L.last_read_tps || 0)}` : ''), '', spark('tps', 90, '#6aa9ff')));
+  if (L.n_ctx) m.push(met('Context used', `${Math.round((L.prompt_tokens || 0) / 1000)}k / ${Math.round(L.n_ctx / 1000)}k`, (L.prompt_tokens || 0) / L.n_ctx, L.prompt_cached ? `cached ${Math.round(L.prompt_cached / 1000)}k` : '', lvl((L.prompt_tokens || 0) / L.n_ctx)));
+  m.push(met('Disk free', (SYS.disks || []).map(d => `${d.drive}: ${GB(d.free)}`).join(' · ') + ' GB', 0, ''));
+  $('#sys').innerHTML = m.join('');
+
+  // control view
+  const lp = SYS.loop;
+  const modeName = SYS.mode === 'off' ? 'off' : (SYS.mode === 'running' ? 'running' : 'running (' + SYS.mode + ')');
+  $('#loopInfo').innerHTML = lp ? `<span class="dot on"></span>Running for <b>${esc(lp.project.split('\\').pop())}</b> (process ${lp.pid}, started ${ago(lp.started)})` +
+    (SYS.pending_split ? `<div class="note">✂ When this try ends, “${esc(SYS.pending_split.slice(0, 80))}” is split up and Qwen carries on.</div>` : '') +
+    (SYS.stop_requested && !SYS.pending_split ? `<div class="note">Will stop after the current task${lp.sees_flag ? '' : ' (this loop was started before the stop button existed: the dashboard stops it the moment the next task begins, before any code is changed)'}.</div>` : '')
+    : `<span class="dot bad"></span>Not running. Start it for <b>${esc(S ? S.name : '')}</b> (pick another project at the top).`;
+  $('#startLoop').disabled = !!lp || !!SYS.busy;
+  document.querySelectorAll('.restartBtn').forEach(b => b.disabled = !!SYS.busy);
+  $('#stopAfter').disabled = !lp;
+  $('#stopAfter').textContent = SYS.stop_requested ? 'Cancel: keep going' : 'Stop after this task';
+  $('#stopAfter').classList.toggle('on', SYS.stop_requested);
+  const SRV = S && S.llama || {};
+  const lname = id => ((SYS.launchers || []).find(l => l.id === id) || {}).label || id;
+  $('#modeInfo').innerHTML = `Server: <b>${modeName}</b>${SRV.model ? ' · model <b>' + esc(SRV.model) + '</b>' : ''}${SRV.kind ? ' · ' + esc(SRV.kind) : ''}` +
+    (SYS.pending_mode ? `<div class="note">Starting ${esc(lname(SYS.pending_mode))} after the current task${SYS.resume_after ? ', then restarting the loop' : ''}.</div>` : '') +
+    (SYS.busy ? `<div class="note">Busy: ${esc(SYS.busy)}…</div>` : '');
+  const MI = SYS.model || {};
+  $('#modelInfo').innerHTML = SRV.up && MI.model ? '<table class="kv">' + modelLines(MI).map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('') + '</table>' : '';
+  const lk = JSON.stringify(SYS.launchers || []);
+  if ($('#launcherBtns').dataset.k !== lk) {
+    $('#launcherBtns').dataset.k = lk;
+    const cmNote = {start: ' Also starts ComfyUI.', stop: ' Closes ComfyUI first (it needs that graphics memory).'};
+    $('#launcherBtns').innerHTML = (SYS.launchers || []).map(l => `<button data-launch="${esc(l.id)}" class="${l.active ? 'on' : ''}" title="${esc((l.note || '') + (cmNote[l.comfyui] || ''))}">${l.active ? '● ' : ''}${esc(l.label)}</button>`).join('') ||
+      '<span class="small">No modes yet. Run the <b>Setup</b> tab (it makes them for this PC), or add your own server start command(s) to "launchers" in config.json.</span>';
+    $('#launcherBtns').querySelectorAll('[data-launch]').forEach(b => b.onclick = () => setMode(b.dataset.launch, b.textContent));
+  }
+  $('#launcherBtns').querySelectorAll('button').forEach(b => b.disabled = !!SYS.busy);
+  $('#stopAll').disabled = !!SYS.busy;
+  const C = SYS.comfy || {};
+  $('#comfyCard').style.display = C.configured ? '' : 'none';
+  if (C.configured) {
+    $('#comfyInfo').innerHTML = `<span class="dot ${C.up ? 'on' : 'bad'}"></span>${C.up ? `Running at ${esc(C.url)}${C.device ? ' on ' + esc(C.device.replace('NVIDIA GeForce ', '')) : ''}${C.vram_free_gb != null ? ' · ' + C.vram_free_gb + ' GB graphics memory free' : ''}${C.version ? ' · v' + esc(C.version) : ''}` : 'Not running.'}` +
+      `<br>Folder: ${esc(C.path)}${C.gpu != null && C.gpu !== '' ? ' · uses card ' + esc(String(C.gpu)) : ''}` + (C.can_start ? '' : '<br><b>The dashboard cannot start this ComfyUI</b> (its Python was not found): start it yourself, or set comfyui.python in config.json.');
+    $('#comfyStart').disabled = C.up || !C.can_start || !!SYS.busy; $('#comfyStop').disabled = !C.up; $('#comfySolo').disabled = !C.can_start || !!SYS.loop || !!SYS.busy;
+    $('#comfyOpen').href = C.url;
+  }
+  $('#events').innerHTML = SYS.events.slice().reverse().map(e => `<div>${e.t} · ${esc(e.text)}</div>`).join('');
+}
+$('#startLoop').onclick = async () => { if (!confirm(`Start the TODO loop for ${S.name}?`)) return; const r = await post('/api/loop', {action: 'start'}); toast(r.ok ? 'Loop started in a new window.' : r.msg); pollSys(); };
+$('#stopAfter').onclick = async () => { const on = !SYS.stop_requested; await post('/api/loop', {action: 'stop_after', on}); toast(on ? 'Qwen will stop after the current task.' : 'Cancelled: the loop keeps going.'); pollSys(); };
+async function setMode(mode, name) {
+  const resume = $('#resumeLoop').checked;
+  const msg = SYS.loop ? `Start ${name} after the current task is finished?${resume ? ' The loop restarts afterwards.' : ' The loop stays stopped.'}` : `Start ${name} now? A running model server on the same port is stopped first.`;
+  if (!confirm(msg)) return;
+  const r = await post('/api/mode', {mode, resume}); toast(r.ok ? (r.msg === 'queued' ? 'Queued: it switches after the current task.' : 'Starting…') : r.msg); pollSys();
+}
+function modelLines(MI) {
+  const r = [];
+  r.push(['Model', esc(MI.family || MI.model)]);
+  if (MI.quant) r.push(['Version', `<b>${esc(MI.quant)}</b>${MI.ftype ? ' (' + esc(MI.ftype) + ')' : ''}`]);
+  if (MI.weights_gb) r.push(['Size', `${MI.weights_gb} GB weights${MI.size_gb && MI.size_gb > MI.weights_gb ? ' · ' + MI.size_gb + ' GB with the n-gram table' : ''}`]);
+  if (MI.n_ctx) r.push(['Context', Math.round(MI.n_ctx / 1024) + 'K tokens']);
+  if (MI.mode) r.push(['Mode', esc(MI.mode) + (MI.devices ? ' · ' + esc(MI.devices) : '') + (MI.n_cpu_moe != null ? ' · ' + esc(MI.n_cpu_moe) + ' expert layers in RAM' : '')]);
+  r.push(['Vision', MI.vision ? 'on' + (MI.vision_on ? ' (' + esc(MI.vision_on) + ')' : '') : 'off']);
+  if (MI.build) r.push(['Server', esc(MI.server === 'llama.cpp' ? 'llama.cpp ' + String(MI.build).split('-')[0] : MI.server || '')]);
+  return r;
+}
+$('#modelPill').onclick = () => document.querySelector('nav button[data-v=control]').click();
+async function comfyAct(action, ask) { if (ask && !confirm(ask)) return; const r = await post('/api/comfy', {action}); toast(r.msg, 6000); pollSys(); }
+$('#comfyStart').onclick = () => comfyAct('start');
+$('#comfyStop').onclick = () => comfyAct('stop', 'Stop ComfyUI? A generation that is running is lost.');
+$('#comfySolo').onclick = () => comfyAct('solo', 'Stop the Qwen model server and start ComfyUI on its own? Start Qwen again with a mode button when you are done.');
+// version + updates
+async function loadAbout(force) {
+  const d = force ? await post('/api/update/check') : await get('/api/about');
+  $('#verTag').textContent = 'v' + d.version; $('#aboutVer').textContent = 'v' + d.version;
+  $('#updBadge').style.display = d.update_available ? '' : 'none';
+  $('#updBadge').textContent = d.update_available ? '⬆ v' + d.latest + ' is out' : '';
+  $('#updRun').style.display = d.update_available ? '' : 'none';
+  $('#aboutInfo').innerHTML = (d.update_available ? `<b>Version ${esc(d.latest)} is available.</b> <a href="${esc(d.release_url || '#')}" target="_blank" rel="noopener">What's new</a><br>` :
+    (d.latest ? 'You have the latest version.<br>' : (d.enabled ? (d.error ? 'Could not check for updates right now.<br>' : '') : 'Update check is off in config.json.<br>'))) +
+    (d.repo ? `Project page: <a href="https://github.com/${esc(d.repo)}" target="_blank" rel="noopener">github.com/${esc(d.repo)}</a>` : '');
+}
+$('#updBadge').onclick = e => { e.preventDefault(); document.querySelector('nav button[data-v=control]').click(); };
+$('#updCheck').onclick = () => loadAbout(true);
+$('#updRun').onclick = async () => { if (!confirm('Update Qwen Live now? The dashboard closes, updates and starts again (about a minute). The TODO loop and the model server keep running.')) return; const r = await post('/api/update'); toast(r.msg, 8000); };
+loadAbout(); setInterval(loadAbout, 3600 * 1000);
+$('#stopAll').onclick = async () => {
+  if (!confirm('Stop EVERYTHING now? The TODO loop, Cline, the model server and test servers are closed. A half-done item is undone (saved in data\\rejected).')) return;
+  $('#stopOut').style.display = 'block'; $('#stopOut').textContent = 'Stopping…';
+  const r = await post('/api/stopall'); $('#stopOut').textContent = r.msg || ''; pollSys();
+};
+$('#playBtn').onclick = async () => { const r = await post('/api/play'); toast(r.ok ? 'The game opens in a new window.' : r.msg); };
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => post('/api/open', {what: b.dataset.open}));
+
+// ---------------------------------------------------------------- play what Qwen is making
+let PLAY = null, PLAYING = null;
+const when = t => t ? new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
+async function loadPlay() {
+  try { PLAY = await get('/api/play'); } catch (e) { return; }
+  $('#playProj').textContent = S ? '· ' + S.name : '';
+  const B = PLAY.build || {};
+  const o = PLAY.options;
+  $('#playOpts').innerHTML = o.length ? o.map(x => {
+    let btn = '';
+    if (x.kind === 'web') btn = `<button class="primary" data-play="${esc(x.id)}">▶ Play here</button><button data-newtab="${esc(x.id)}">Open in new tab</button>`;
+    else if (x.kind === 'buildweb') btn = B.state === 'building' ? `<button disabled>Building… ${Math.round(Date.now() / 1000 - B.started)}s</button>` :
+      `<button data-launch="pygbag">⚙ Build last saved version</button><button data-launch="pygbag" data-wip="1">⚙ Build work in progress</button>`;
+    else if (x.kind === 'npm') btn = `<button class="primary" data-launch="${esc(x.id)}">▶ Start it</button>` + (x.url ? `<button data-url="${esc(x.url)}">Show it here</button>` : '');
+    else btn = `<button class="primary" data-launch="${esc(x.id)}" ${x.ok === false ? 'disabled' : ''}>▶ Start</button>`;
+    const age = x.built ? `<div class="small">Built ${when(x.built)}${x.stale ? ' · <span style="color:#f2b84b">older than Qwen\'s latest change</span>' : ''}</div>` : '';
+    return `<div class="playopt"><b>${esc(x.label)}</b><div class="small">${esc(x.note || '')}</div>${age}<div class="btns">${btn}</div></div>`;
+  }).join('') : '<div class="empty">Nothing playable found yet. When Qwen makes a game or app (main.py, index.html, package.json, a Godot project or an .exe), it shows up here.</div>';
+  $('#playBuild').innerHTML = B.state === 'failed' ? `<b style="color:#ff7b72">The last browser build failed.</b><pre class="out" style="max-height:160px">${esc(B.log || '')}</pre>` :
+    B.state === 'done' && B.ended && Date.now() / 1000 - B.ended < 120 ? 'Fresh browser version ready: press ▶ Play here on “Browser version (latest build)”.' : '';
+  $('#navPlay').textContent = PLAYING ? 'Play ●' : 'Play';
+  if (B.state === 'building') setTimeout(() => { if (VIEW === 'play') loadPlay(); }, 3000);
+}
+function startPlay(src, title) {
+  $('#stage').innerHTML = `<iframe src="${esc(src)}" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write" allowfullscreen></iframe>`;
+  PLAYING = {src, title}; $('#playTitle').textContent = '🎮 ' + title;
+  for (const id of ['playFull', 'playRestart', 'playTab', 'playStop']) $('#' + id).disabled = false;
+  $('#navPlay').textContent = 'Play ●';
+  setTimeout(() => { const f = $('#stage iframe'); if (f) f.focus(); }, 500);
+}
+const playSrc = id => `/play/${encodeURIComponent(id)}/index.html?t=${Date.now()}`;
+$('#playOpts').addEventListener('click', async e => {
+  const t = e.target, d = t.dataset;
+  if (d.play) { const x = PLAY.options.find(o => o.id === d.play); return startPlay(playSrc(d.play), x ? x.label : 'Game'); }
+  if (d.newtab) return window.open(playSrc(d.newtab), '_blank');
+  if (d.url) return startPlay(d.url, d.url);
+  if (d.launch) {
+    const r = await post('/api/play', {id: d.launch, wip: !!d.wip});
+    toast(r.ok ? (d.launch === 'pygbag' ? 'Building a fresh browser version from a copy of the project…' : 'Started in its own window.') : r.msg, 7000);
+    loadPlay();
+  }
+});
+$('#playReload').onclick = loadPlay;
+$('#playStop').onclick = () => { $('#stage').innerHTML = '<div class="empty">Stopped. Pick “Play here” above to play again.</div>'; PLAYING = null; $('#playTitle').textContent = 'Player'; for (const id of ['playFull', 'playRestart', 'playTab', 'playStop']) $('#' + id).disabled = true; $('#navPlay').textContent = 'Play'; };
+$('#playRestart').onclick = () => { if (PLAYING) startPlay(PLAYING.src.replace(/t=\d+/, 't=' + Date.now()), PLAYING.title); };
+$('#playTab').onclick = () => { if (PLAYING) { window.open(PLAYING.src, '_blank'); $('#playStop').click(); } };
+$('#playFull').onclick = () => { const st = $('#stage'); (st.requestFullscreen || st.webkitRequestFullscreen).call(st); setTimeout(() => { const f = $('#stage iframe'); if (f) f.focus(); }, 300); };
+
+// ---------------------------------------------------------------- restart Qwen on the TODO list
+async function restartQwen(startFrom) {
+  const running = SYS && SYS.loop, clear = [...document.querySelectorAll('.clearBlocked')].some(c => c.checked);
+  const where = startFrom ? `starting with:\n“${startFrom.slice(0, 140)}”` : 'from the first unfinished item.';
+  const msg = (running ? 'Qwen is working right now. Restarting stops the current try and undoes its half-done changes (they are saved in data\\rejected).\n\n' : '') +
+    `Restart Qwen on the TODO list for ${running ? running.project.split('\\').pop() : S.name}, ${where}` +
+    (clear ? '\n\nOld "Blocked" notes on unfinished items will be cleared (a backup of TODO.md is saved).' : '') +
+    (SYS && SYS.mode === 'off' ? '\n\nQwen is off, so it will be started first (takes about a minute).' : '');
+  if (!confirm(msg)) return;
+  const r = await post('/api/loop', {action: 'restart', clear_blocked: clear, start_from: startFrom || null});
+  toast(r.ok ? 'Restarting Qwen on the TODO list… watch the Control tab for progress.' : r.msg, 9000);
+  pollSys(); setTimeout(() => { pollSys(); if (VIEW === 'todo') loadTodo(); }, 6000);
+}
+document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => restartQwen());
+document.querySelectorAll('.clearBlocked').forEach(c => c.onchange = () => document.querySelectorAll('.clearBlocked').forEach(o => o.checked = c.checked));
+
+// ---------------------------------------------------------------- TODO editor
+let TODO = null;
+async function loadTodo() {
+  TODO = await get('/api/todo');
+  const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
+  const curIdx = TODO.items.findIndex(i => !i.done);
+  $('#todoHint').textContent = `${TODO.items.filter(i => i.done).length} done · ${TODO.items.filter(i => !i.done).length} to do` + (running ? ' · loop running: current item locked' : '');
+  let sec = null, html = '';
+  TODO.items.forEach((it, k) => {
+    if (it.done && $('#hideDone').checked) return;
+    if (it.section !== sec) { sec = it.section; if (sec) html += `<li class="sec">${esc(sec)}</li>`; }
+    const locked = running && k === curIdx;
+    html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''}" data-i="${k}">
+      <input type="checkbox" ${it.done ? 'checked' : ''} ${locked ? 'disabled' : ''} data-act="toggle" title="Tick = done (asks first)">
+      <span class="tx" data-act="edit" data-locked="${locked}">${esc(it.text)}${it.notes.map(n => `<span class="nt">${esc(n)}</span>`).join('')}</span>
+      <button data-act="up" ${locked ? 'disabled' : ''} title="Move up">↑</button><button data-act="down" ${locked ? 'disabled' : ''} title="Move down">↓</button>
+      ${it.done ? '' : '<button data-act="split" title="Split this job into smaller ones">✂</button><button data-act="here" title="Restart Qwen on this item now">▶</button>'}<button data-act="ins" title="Insert a new item below this one">+</button><button data-act="delete" ${locked ? 'disabled' : ''} title="Delete">✕</button></li>`;
+  });
+  $('#todoList').innerHTML = html || '<li>No items yet. Add the first one above.</li>';
+}
+const curIdxOf = () => TODO.items.findIndex(i => !i.done);
+// Suggests how to split a job: numbered parts, then "Also/Then/Next..." sentences, then every sentence, then ";" / "and also".
+// Sentences that only say how to test (Run/Verify/Confirm...) are added to every part.
+function suggestSplit(text) {
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const strip = t => cap(t.replace(/^(also|and also|then|next|plus|additionally|and|second(ly)?|finally|lastly)[,:]?\s+/i, '').replace(/^(i'?d like (you )?to|i would like (you )?to|i want (you )?to|can you|could you|please|let'?s( also)?|we need to|you should)\s+/i, '').trim());
+  let parts = text.split(/\s*(?:\(\d+\)|\b\d+[.)])\s+/).filter(x => x.trim());
+  if (parts.length >= 2) return parts.map(strip);
+  const sents = text.split(/(?<=[.!?])\s+(?=[A-Z(`"'])/).map(x => x.trim()).filter(Boolean);
+  const isTest = x => /^(run|verify|confirm|test|check|then run|make sure)\b|check\.ps1|smoke_test/i.test(x);
+  const tests = sents.filter(isTest), work = sents.filter(x => !isTest(x));
+  parts = [];
+  for (const x of work) {
+    if (!parts.length || /^(also|and also|then|next|plus|additionally|second(ly)?|finally|lastly|another)\b/i.test(x)) parts.push(x); else parts[parts.length - 1] += ' ' + x;
+  }
+  if (parts.length < 2 && work.length >= 2) parts = work.slice();
+  if (parts.length < 2) parts = work.join(' ').split(/;\s+|,?\s+and also\s+|,\s+then\s+/i).filter(x => x.trim());
+  if (parts.length < 2) return [text];
+  return parts.map(x => { x = strip(x); return x + (tests.length ? (/[.!?]$/.test(x) ? ' ' : '. ') + tests.join(' ') : ''); });
+}
+// Looks at a new item the way Qwen will: one small, checkable change per item works best.
+function reviewItem(text) {
+  const parts = suggestSplit(text), tips = [];
+  if (parts.length > 1) tips.push(`It asks for ${parts.length} different things, so it is split into ${parts.length} tasks below. Qwen finishes small items far more often.`);
+  else if (text.length > 280) tips.push('This is a long item. Qwen does best with one small change per item: try splitting it into steps (one per line below).');
+  if (/\b(better|improve|nicer|cool(er)?|prettier|polish|clean ?up|everything|all of it|make it good|fix (all )?(the )?bugs|awesome|amazing)\b/i.test(text))
+    tips.push('Words like “better”, “cool” or “improve” are hard to check. Say exactly what should change or what you want to see.');
+  if (!/(should|so (that|it)|must|visible|appear|shows?|test|check|pass|confirm|when |until|instead of|not being|covered|works?)/i.test(text))
+    tips.push('Add how to tell it worked, for example “the Best Time text is fully visible on the results screen”. Qwen\'s checks need something to test.');
+  const m = text.match(/\b(\d+|three|four|five|six|seven|eight|nine|ten)\s+(new\s+)?(tracks?|levels?|enemies|enemy types|screens?|cars?|characters?|maps?|weapons?|songs?|stages?|bosses|power-?ups?)\b/i);
+  if (m && !/^[12]$/.test(m[1])) tips.push(`Making ${m[1]} ${m[3]} in one item is a lot for one 30-minute try. Consider one task for the shared system first, then one task per ${m[3].replace(/(es|s)$/, '')}.`);
+  if (/^(i'?d like|i would like|i want|can you|could you|please|let'?s)\b/i.test(text)) tips.push('Starting with what to do (“Fix…”, “Add…”) is clearer than “I\'d like you to…”. The suggestion below does that for you.');
+  return {parts, tips};
+}
+function primaryLabel() {
+  const n = $('#splitText').value.split('\n').filter(x => x.trim()).length, b = $('#splitBtns [data-sp="addmany"]');
+  if (b) b.textContent = n > 1 ? `Add as ${n} tasks` : 'Add it';
+}
+$('#splitText').addEventListener('input', primaryLabel);
+function openAdd(text, after, qwenParts) {
+  const R = reviewItem(text); SPLIT = {mode: 'add', text, after};
+  if (qwenParts && qwenParts.length) { R.parts = qwenParts; R.tips = [`Qwen split this into ${qwenParts.length} task${qwenParts.length > 1 ? 's' : ''}. Check them, change anything, then add them.`]; }
+  $('#splitHead').textContent = '✚ Check this new item before it goes to Qwen';
+  $('#splitTips').innerHTML = R.tips.map(t => `<li>${esc(t)}</li>`).join('');
+  $('#splitOrig').textContent = 'You typed: ' + text;
+  $('#splitText').value = R.parts.join('\n');
+  $('#splitNote').textContent = 'One task per line, in the order Qwen should do them. Edit freely. A backup of TODO.md is saved first, and ↶ Undo last change takes it back.';
+  $('#splitBtns').innerHTML = '<button class="primary" data-sp="addmany">Add</button><button data-sp="asis" title="Add exactly what you typed, as one item">Add as I typed it</button>' +
+    '<button data-sp="qwen" title="Qwen suggests the breakdown (takes 10 to 60 seconds)">🧠 Ask Qwen to break it down</button><button data-sp="cancel">Cancel</button>';
+  primaryLabel(); $('#splitModal').classList.add('on'); $('#splitText').focus();
+}
+function addNew(text, after) {
+  if (!$('#checkItems').checked) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
+  const R = reviewItem(text);
+  if (R.parts.length < 2 && !R.tips.length) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
+  openAdd(text, after);
+}
+{ const v = localStorage.getItem('qwen-checkItems'); if (v !== null) $('#checkItems').checked = v === '1'; $('#checkItems').onchange = e => localStorage.setItem('qwen-checkItems', e.target.checked ? '1' : '0'); }
+let SPLIT = null;
+function openSplit(i, locked) {
+  const it = TODO.items[i]; SPLIT = {i, text: it.text};
+  $('#splitHead').textContent = '✂ Split this job into smaller ones';
+  $('#splitTips').innerHTML = reviewItem(it.text).tips.filter(t => !/^It asks for/.test(t)).map(t => `<li>${esc(t)}</li>`).join('');
+  $('#splitOrig').textContent = 'Now: ' + it.text;
+  $('#splitText').value = suggestSplit(it.text).join('\n');
+  $('#splitNote').textContent = locked ? 'Qwen is working on this job right now. You can let this try finish first, or stop it now (its half-done changes are undone and saved).' : 'A backup of TODO.md is saved first, and ↶ Undo last change puts it back.';
+  $('#splitBtns').innerHTML = (locked
+    ? '<button class="primary" data-sp="after">Split when this try ends</button><button data-sp="now">Stop the try and split now</button>'
+    : '<button class="primary" data-sp="plain">Split</button>') + '<button data-sp="qwen" title="Qwen suggests the breakdown (takes 10 to 60 seconds)">🧠 Ask Qwen to break it down</button><button data-sp="cancel">Cancel</button>';
+  $('#splitModal').classList.add('on'); $('#splitText').focus();
+}
+$('#splitBtns').addEventListener('click', async e => {
+  const k = e.target.dataset.sp; if (!k) return;
+  if (k === 'cancel') return $('#splitModal').classList.remove('on');
+  if (k === 'qwen') {
+    if (SYS && SYS.loop && !confirm('Qwen is working on the TODO list. Asking him pauses that work for about 10 to 60 seconds while he answers. Ask anyway?')) return;
+    const b = e.target; b.disabled = true; b.textContent = '🧠 Qwen is thinking…';
+    const r = await post('/api/breakdown', {text: SPLIT.text});
+    b.disabled = false; b.textContent = '🧠 Ask Qwen again';
+    if (!r.ok || !r.parts.length) return toast(r.msg || 'Qwen gave no tasks back. Try again, or edit the lines yourself.', 9000);
+    $('#splitText').value = r.parts.join('\n'); primaryLabel(); toast(`Qwen suggested ${r.parts.length} task${r.parts.length > 1 ? 's' : ''} (${r.secs}s). Edit them if you like.`);
+    return;
+  }
+  const parts = $('#splitText').value.split('\n').map(x => x.trim()).filter(Boolean);
+  if (k === 'asis' || k === 'addmany') {
+    const b = k === 'asis' ? {op: 'add', text: SPLIT.text} : {op: 'addmany', parts};
+    if (!b.text && !(b.parts || []).length) return toast('Nothing to add.');
+    if (SPLIT.after != null) b.after = SPLIT.after;
+    $('#splitModal').classList.remove('on');
+    await todoOp(b); toast(k === 'asis' ? 'Added.' : `Added ${parts.length} task${parts.length > 1 ? 's' : ''}.`); return;
+  }
+  if (parts.length < 2) return toast('Write at least two jobs, one per line.');
+  let r;
+  if (k === 'plain') r = await post('/api/todo', {op: 'split', i: SPLIT.i, parts, hash: TODO.hash});
+  else if (k === 'after') r = await post('/api/loop', {action: 'split_after', text: SPLIT.text, parts});
+  else r = await post('/api/loop', {action: 'restart', split: {text: SPLIT.text, parts}, clear_blocked: false});
+  if (!r.ok) return toast(r.msg, 9000);
+  $('#splitModal').classList.remove('on');
+  toast(k === 'plain' ? `Split into ${parts.length} jobs.` : k === 'after' ? `Qwen finishes this try, then the job is split into ${parts.length} and he carries on.` : `Stopping the try, splitting into ${parts.length} jobs and restarting Qwen…`, 9000);
+  await loadTodo(); pollSys(); setTimeout(() => { if (VIEW === 'todo') loadTodo(); }, 7000);
+});
+$('#splitModal').addEventListener('click', e => { if (e.target.id === 'splitModal') $('#splitModal').classList.remove('on'); });
+async function todoOp(b) { const r = await post('/api/todo', {...b, hash: TODO.hash}); if (!r.ok) toast(r.msg, 9000); await loadTodo(); pollState(); }
+$('#todoList').addEventListener('click', async e => {
+  const act = e.target.dataset.act; if (!act) return;
+  const li = e.target.closest('li[data-i]'); const i = +li.dataset.i;
+  if (act === 'toggle') {
+    e.preventDefault();
+    const it = TODO.items[i];
+    const q = it.done ? 'Mark this item as NOT done, so Qwen does it again?' : 'Mark this item as done? Qwen will skip it.' + ($('#hideDone').checked ? '\n(Finished items are hidden while "hide finished items" is ticked.)' : '');
+    if (!confirm(q + '\n\n' + it.text.slice(0, 200))) return;
+    return todoOp({op: 'toggle', i});
+  }
+  if (act === 'up' || act === 'down') return todoOp({op: 'move', i, dir: act});
+  if (act === 'here') return restartQwen(TODO.items[i].text);
+  if (act === 'split') { const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase(); return openSplit(i, !!running && i === curIdxOf()); }
+  if (act === 'delete') { if (confirm('Delete this item?\n\n' + TODO.items[i].text.slice(0, 200))) todoOp({op: 'delete', i}); return; }
+  if (act === 'ins') { const t = prompt('New item to insert below this one:'); if (t && t.trim()) addNew(t.trim(), i); return; }
+  if (act === 'edit') {
+    if (e.target.dataset.locked === 'true') return toast('The loop is working on this item right now. Use Stop after this task first to edit it.');
+    const el = e.target; if (el.isContentEditable) return;
+    el.textContent = TODO.items[i].text; el.contentEditable = 'true'; el.focus();
+    el.onkeydown = ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); el.contentEditable = 'false'; todoOp({op: 'edit', i, text: el.textContent}); }
+      if (ev.key === 'Escape') { el.contentEditable = 'false'; loadTodo(); }
+    };
+  }
+});
+$('#addItem').onclick = () => { const t = $('#newItem').value.trim(); if (t) { $('#newItem').value = ''; addNew(t); } };
+$('#newItem').onkeydown = e => { if (e.key === 'Enter') $('#addItem').click(); };
+$('#todoReload').onclick = loadTodo;
+$('#todoUndo').onclick = async () => {
+  if (!confirm('Undo the last change made to the TODO list from the dashboard?')) return;
+  const r = await post('/api/todo', {op: 'undo'}); toast(r.ok ? 'Undone: TODO.md is back to how it was before that change.' : r.msg, 9000); await loadTodo(); pollState();
+};
+$('#hideDone').onchange = loadTodo;
+
+// ---------------------------------------------------------------- projects + lessons
+async function loadProjects() {
+  const d = await get('/api/projects');
+  $('#projList').innerHTML = d.projects.map(p => { const t = p.done + p.open; return `<div class="pcard ${S && p.path === S.project ? 'on' : ''}">
+    <div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="small">${p.current ? 'Next: ' + esc(p.current.slice(0, 110)) : (t ? 'All items done' : 'No TODO items yet')}${p.last_run ? ' · last loop activity ' + ago(p.last_run) : ''}</div></div>
+    <div class="bar done"><i style="width:${t ? 100 * p.done / t : 0}%"></i></div><span class="small">${p.done}/${t}</span>
+    <button data-sw="${esc(p.path)}">${S && p.path === S.project ? 'Showing' : 'Show'}</button></div>`; }).join('');
+  $('#projList').querySelectorAll('[data-sw]').forEach(b => b.onclick = async () => { $('#proj').value = b.dataset.sw; $('#proj').onchange({target: $('#proj')}); setTimeout(loadProjects, 500); });
+}
+$('#npCreate').onclick = async () => {
+  const name = $('#npName').value.trim(); if (!name) return toast('Give the project a name.');
+  const r = await post('/api/newproject', {name, first: $('#npFirst').value.trim()});
+  if (!r.ok) return toast(r.msg); toast('Created ' + r.path); $('#npName').value = $('#npFirst').value = '';
+  lastFeedKey = lastLiveKey = artKey = ''; selRender = null; await pollState(); loadProjects();
+};
+async function loadLessons() {
+  const d = await get('/api/lessons');
+  $('#lessonsAll').textContent = d.lessons || 'No lessons yet.'; $('#retryAll').textContent = d.retry || 'No retry note right now (one is written after a failed try).'; $('#lastTask').textContent = d.last_task || '';
+}
+
+
+// ---------------------------------------------------------------- phase 2: face, voice, talk, redirect
+function faceSVG(id) {
+  return `<svg class="face" id="${id}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <defs><radialGradient id="g${id}" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#7d6bff"/><stop offset="1" stop-color="#3b2fb0"/></radialGradient></defs>
+  <line x1="100" y1="22" x2="100" y2="8" stroke="#8d86d8" stroke-width="4"/><circle cx="100" cy="7" r="6" fill="#ffd166"/>
+  <rect class="head" x="28" y="24" width="144" height="140" rx="46" fill="url(#g${id})"/>
+  <rect x="44" y="52" width="112" height="78" rx="30" fill="#151a2b"/>
+  <g class="eye"><ellipse cx="78" cy="88" rx="15" ry="17" fill="#e9f3ff"/><circle class="pupil" cx="78" cy="90" r="7.5" fill="#1b2340"/><circle cx="81" cy="86" r="2.5" fill="#fff"/>
+    <rect class="lid" x="62" y="70" width="32" height="36" rx="10" fill="#151a2b"/></g>
+  <g class="eye"><ellipse cx="122" cy="88" rx="15" ry="17" fill="#e9f3ff"/><circle class="pupil" cx="122" cy="90" r="7.5" fill="#1b2340"/><circle cx="125" cy="86" r="2.5" fill="#fff"/>
+    <rect class="lid" x="106" y="70" width="32" height="36" rx="10" fill="#151a2b"/></g>
+  <ellipse class="cheek" cx="58" cy="116" rx="8" ry="5" fill="#ff7aa8"/><ellipse class="cheek" cx="142" cy="116" rx="8" ry="5" fill="#ff7aa8"/>
+  <path class="mouth" d="M84 116 Q100 124 116 116" stroke="#9ff0d0" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <g class="glass"><circle cx="150" cy="150" r="16" fill="none" stroke="#ffd166" stroke-width="5"/><line x1="162" y1="162" x2="178" y2="178" stroke="#ffd166" stroke-width="6" stroke-linecap="round"/></g>
+  <g class="book"><rect x="70" y="160" width="60" height="30" rx="4" fill="#e7b04a"/><line x1="100" y1="160" x2="100" y2="190" stroke="#8a5d14" stroke-width="3"/></g>
+  <g class="bubble"><circle cx="168" cy="40" r="5" fill="#cfd5e2"/><circle cx="182" cy="24" r="8" fill="#cfd5e2"/></g>
+  <g class="spark"><text x="10" y="40" font-size="26">✨</text><text x="160" y="190" font-size="22">✨</text></g>
+  <path class="tear" d="M140 100 q6 12 0 16 q-6 -4 0 -16z" fill="#6ec3ff"/>
+  <g class="zz" fill="#cfd5e2" font-weight="700"><text x="150" y="40" font-size="20">z</text><text x="166" y="26" font-size="14">z</text></g>
+  <rect x="58" y="164" width="84" height="14" rx="7" fill="#2a2f3a"/><rect id="${id}-bar" x="58" y="164" width="0" height="14" rx="7" fill="#3fbf7f"/>
+  </svg>`;
+}
+$('#miniFaceWrap').innerHTML = faceSVG('miniFace'); $('#bigFaceWrap').innerHTML = faceSVG('bigFace'); $('#heroFaceWrap').innerHTML = faceSVG('heroFace');
+const MOUTHS = {happy: 'M80 112 Q100 134 120 112', sad: 'M84 124 Q100 112 116 124', neutral: 'M84 116 Q100 124 116 116', o: 'M92 118 Q100 128 108 118 Q100 110 92 118'};
+let faceMood = null, moodUntil = 0, speaking = false;
+function faceState() {
+  if (speaking) return 'speaking';
+  if (!S || !S.llama || !S.llama.up) return 'offline';
+  if (Date.now() < moodUntil && faceMood) return faceMood;
+  const R = S.current;
+  if (!R || S.run_state !== 'running') return S.llama.busy ? 'thinking' : 'sleep';
+  if (R.phase === 'planning' || R.phase === 'starting') return 'thinking';
+  if (R.phase === 'checking') return 'checking';
+  if (R.phase === 'learning') return 'learning';
+  if (R.phase === 'working') {
+    const last = S.feed.filter(f => f.r === R.round).slice(-1)[0];
+    if (last && /check/.test(last.kind)) return 'checking';
+    if (last && last.kind === 'cmd' && /check\.ps1|_test\.py/.test(last.text)) return 'checking';
+    return last && last.kind === 'say' ? 'thinking' : 'coding';
+  }
+  return 'thinking';
+}
+const SAYS = {offline: 'Qwen is offline.', sleep: 'Resting. The loop is not running.', thinking: 'Thinking…', coding: 'Writing code…', checking: 'Testing the change…',
+  learning: 'Writing down a lesson…', happy: 'That one passed!', sad: 'That try failed. Learning from it…', speaking: ''};
+function updateFace() {
+  const st = faceState();
+  for (const id of ['miniFace', 'bigFace', 'heroFace']) {
+    const el = document.getElementById(id); if (!el) continue;
+    el.setAttribute('class', 'face fs-' + st);
+    el.querySelector('.mouth').setAttribute('d', st === 'happy' ? MOUTHS.happy : st === 'sad' ? MOUTHS.sad : st === 'speaking' ? MOUTHS.o : st === 'checking' ? MOUTHS.o : MOUTHS.neutral);
+    const T = S && S.todo; const bar = document.getElementById(id + '-bar');
+    if (bar && T) bar.setAttribute('width', 84 * (T.done / Math.max(1, T.done + T.open)));
+  }
+  if (st !== 'speaking') $('#faceSay').textContent = SAYS[st] || '';
+  $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
+}
+
+// ---- speech out: one queue for everything, so Qwen never talks over himself
+let audioEl = null, speechGen = 0, speakChain = Promise.resolve();
+const voiceName = () => $('#voicePick').value || '';
+const voiceSpeed = () => +$('#voiceSpeed').value || 1;
+function stopSpeech() {
+  speechGen++; speakChain = Promise.resolve();
+  if (audioEl) { try { audioEl.pause(); } catch (e) {} audioEl = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  speaking = false; updateFace();
+}
+function fetchTts(text) {
+  return fetch('/api/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({text, voice: voiceName(), speed: voiceSpeed()})}).then(r => r.ok ? r.blob() : null).catch(() => null);
+}
+function browserVoice() {
+  const vs = speechSynthesis.getVoices(), want = $('#voicePick').value;
+  return vs.find(v => v.name === want) || vs.find(v => /en-(US|GB)/.test(v.lang) && /Guy|David|Mark|Ryan|Christopher/.test(v.name)) || vs.find(v => /^en/.test(v.lang));
+}
+function playOne(text, gen, blobP) {
+  return new Promise(async res => {
+    if (gen !== speechGen) return res();
+    const mode = $('#ttsMode').value; if (mode === 'off') return res();
+    if (mode === 'piper') {
+      const blob = await blobP;
+      if (gen !== speechGen) return res();
+      if (blob) {
+        const url = URL.createObjectURL(blob), a = new Audio(url); audioEl = a;
+        speaking = true; updateFace(); $('#faceSay').textContent = text;
+        a.onended = a.onerror = () => { if (audioEl === a) audioEl = null; speaking = false; updateFace(); URL.revokeObjectURL(url); res(); };
+        try { await a.play(); } catch (e) { a.onended(); }
+        return;
+      }
+    }
+    if (!window.speechSynthesis) return res();
+    const u = new SpeechSynthesisUtterance(text); const v = browserVoice(); if (v) u.voice = v;
+    u.rate = voiceSpeed(); $('#faceSay').textContent = text;
+    u.onstart = () => { speaking = true; updateFace(); };
+    u.onend = u.onerror = () => { speaking = false; updateFace(); res(); };
+    speechSynthesis.speak(u);
+  });
+}
+// Adds a sentence to the end of the queue (the audio is made right away, so the next sentence is ready in time)
+function queueSpeak(text) {
+  text = (text || '').replace(/[`*_#>]/g, '').trim().slice(0, 600);
+  if (!text || $('#ttsMode').value === 'off') return;
+  const gen = speechGen, blobP = $('#ttsMode').value === 'piper' ? fetchTts(text) : null;
+  speakChain = speakChain.then(() => playOne(text, gen, blobP));
+}
+// Says something new now: whatever he was saying stops first
+function speak(text) { stopSpeech(); queueSpeak(text); }
+const speakAwait = text => new Promise(res => { queueSpeak(text); speakChain = speakChain.then(res, res); });
+
+// Only one open dashboard tab speaks the automatic updates and narration (the one you used last)
+const TAB_ID = Math.random().toString(36).slice(2);
+function claimSpeaker() { localStorage.setItem('qwen-speaker', JSON.stringify({id: TAB_ID, t: Date.now()})); }
+function isSpeaker() {
+  try { const o = JSON.parse(localStorage.getItem('qwen-speaker') || 'null'); return !o || o.id === TAB_ID || Date.now() - o.t > 15000; } catch (e) { return true; }
+}
+setInterval(() => { if (isSpeaker()) claimSpeaker(); const n = document.getElementById('speakerNote'); if (n) n.textContent = isSpeaker() ? '' : '(another dashboard tab is doing the talking)'; }, 4000);
+addEventListener('focus', claimSpeaker);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) claimSpeaker(); });
+addEventListener('storage', e => { if (e.key === 'qwen-speaker' && !isSpeaker()) stopSpeech(); });
+addEventListener('beforeunload', () => { try { const o = JSON.parse(localStorage.getItem('qwen-speaker') || 'null'); if (o && o.id === TAB_ID) localStorage.removeItem('qwen-speaker'); } catch (e) {} });
+if (!document.hidden) claimSpeaker();
+const shortItem = t => { t = (t || '').replace(/`/g, ''); const m = t.match(/^([^:(.]{6,80})[:(.]/); return (m ? m[1] : t.slice(0, 80)).trim(); };
+
+// ---- spoken updates on loop events
+let lastEvt = null;
+function watchEvents() {
+  if (!S) return;
+  const R = S.current; const key = R ? `${R.round}:${R.result}:${S.run_state}` : S.run_state;
+  if (lastEvt === null) { lastEvt = key; return; }
+  if (key === lastEvt) return; lastEvt = key;
+  let msg = '';
+  if (S.run_state !== 'running') msg = 'The TODO loop has stopped.';
+  else if (R && R.result === 'running') msg = `Starting ${R.attempt > 1 ? 'try ' + R.attempt + ' of' : 'a new task'}: ${shortItem(R.item)}.`;
+  else if (R && R.result === 'passed') { msg = `Done! ${shortItem(R.item)} passed in ${R.mins} minutes.`; faceMood = 'happy'; moodUntil = Date.now() + 25000; }
+  else if (R && R.result === 'failed') { msg = `That try failed: ${(R.why || '').replace(/check\.ps1/g, 'the check')}.`; faceMood = 'sad'; moodUntil = Date.now() + 25000; }
+  if (msg) { addMsg('sys', msg); if ($('#speakUpdates').checked && isSpeaker()) speak(msg); }
+}
+
+// ---- chat
+let chatHistory = [];
+function addMsg(who, text) {
+  const d = document.createElement('div'); d.className = 'msg ' + who; d.textContent = text;
+  addDel(d); $('#chat').appendChild(d); $('#chat').scrollTop = 1e9; return d;
+}
+function addDel(d) { if (d.querySelector('.del')) return; const x = document.createElement('button'); x.className = 'del'; x.textContent = '✕'; x.title = 'Remove this message'; d.appendChild(x); }
+function statusText() {
+  if (!S) return 'I can\'t reach the dashboard right now.';
+  const T = S.todo, R = S.current, L = S.llama || {};
+  if (!L.up) return 'My server is offline right now.';
+  let t = `${T.done} of ${T.done + T.open} items are done. `;
+  if (R && R.result === 'running' && S.run_state === 'running') {
+    const el = Math.round((S.now - parseTs(R.work_start || R.start)) / 60);
+    t += `I'm on try ${R.attempt} of "${shortItem(R.item)}", ${SAYS[faceState()].replace('…', '').toLowerCase()}, for about ${el} minute${el === 1 ? '' : 's'} so far.`;
+    const edits = S.feed.filter(f => f.r === R.round && f.kind === 'edit').length; if (edits) t += ` I've made ${edits} edit${edits === 1 ? '' : 's'} in this try.`;
+  } else t += S.run_state === 'running' ? 'Between tasks right now.' : 'The loop is not running.';
+  return t;
+}
+// Talk: watch Qwen work (the Live tab in small: task, what he is doing, newest pictures, code changes)
+let wSel = null, wCodeKey = '', wFeedKey = '';
+function renderWatch() {
+  if (VIEW !== 'talk' || !S) return;
+  $('#wTry').textContent = $('#tryInfo').textContent;
+  $('#wItem').textContent = $('#item').textContent;
+  $('#wPhases').innerHTML = $('#phases').innerHTML;
+  $('#wTime').textContent = $('#timeVal').textContent; $('#wPlan').textContent = $('#planVal').textContent;
+  $('#wTimeBar i').style.width = $('#timeBar i').style.width; $('#wPlanBar i').style.width = $('#planBar i').style.width;
+  $('#wTimeBar').className = $('#timeBar').className; $('#wPlanBar').className = $('#planBar').className;
+  $('#wWhen').textContent = S.run_state === 'running' ? 'live · updates every 2 s' : 'the loop is stopped';
+  const labels = {edit: 'EDIT', cmd: 'RUN', read: 'READ', mcp: 'ART/SFX', tool: 'TOOL', say: 'SAYS', 'check-pass': 'CHECK ✓', 'check-fail': 'CHECK ✗', pass: 'PASSED', fail: 'FAILED', git: 'SAVED', loop: 'LOOP'};
+  const cur = S.current ? S.current.round : null;
+  const items = S.feed.filter(f => f.r === cur).slice(-40);
+  const key = cur + ':' + S.feed.length;
+  if (key !== wFeedKey) {
+    wFeedKey = key;
+    $('#wFeed').innerHTML = items.map(f => {
+      const txt = (f.text || '').replace(/\*\*/g, '');
+      const short = txt.length > 260 ? txt.slice(0, 260) + '…' : txt;
+      return `<div class="${f.kind === 'say' ? 'say' : ''}"><span class="tg">${labels[f.kind] || esc(f.tool || f.kind)}</span>${esc(short)}${f.result ? `<div class="res">⎿ ${esc(f.result.slice(0, 160))}</div>` : ''}</div>`;
+    }).join('') || '<div class="empty">Nothing yet in this round.</div>';
+    if ($('#wFollow').checked) $('#wFeed').scrollTop = 1e9;
+  }
+}
+function renderWatchPics() {
+  if (VIEW !== 'talk' || !MEDIA) return;
+  const pics = [];
+  for (const r of MEDIA.renders.slice(0, 4)) if (r.frames.length) pics.push({path: r.frames[Math.min(3, r.frames.length - 1)], mtime: +new Date(r.id.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3T$4:$5:$6')) / 1000, label: 'Game render (code ' + (r.head || '') + ')'});
+  for (const x of MEDIA.shots) if (x.type === 'image' && x.source !== 'Game render') pics.push({path: x.path, mtime: x.mtime, label: x.source + ': ' + x.name});
+  for (const x of MEDIA.art) if (x.type === 'image') pics.push({path: x.path, mtime: x.mtime, label: x.source + ': ' + x.name});
+  pics.sort((a, b) => b.mtime - a.mtime);
+  const top = pics.slice(0, 12);
+  if (!top.length) return;
+  if (!wSel || !top.find(p => p.path === wSel)) wSel = top[0].path;
+  const p = top.find(x => x.path === wSel);
+  const box = $('#wPicBox'), url = fileUrl(p.path, p.mtime);
+  if (!box.querySelector('img') || box.querySelector('img').dataset.p !== url) box.innerHTML = `<img class="wpic" src="${url}" data-p="${url}" data-z="1">`;
+  $('#wPicCap').textContent = `${p.label} · ${ago(p.mtime)}`;
+  $('#wThumbs').innerHTML = top.map(x => `<img src="${fileUrl(x.path, x.mtime)}" data-wp="${esc(x.path)}" class="${x.path === wSel ? 'on' : ''}" title="${esc(x.label)} · ${ago(x.mtime)}">`).join('');
+}
+$('#wThumbs').addEventListener('click', e => { if (e.target.dataset.wp) { wSel = e.target.dataset.wp; renderWatchPics(); } });
+async function pollWatchCode() {
+  if (VIEW !== 'talk' || document.hidden) return;
+  try {
+    const w = await get('/api/worktree');
+    if (!w.git) { $('#wCode').innerHTML = '<div class="empty">This project is not a git repository.</div>'; return; }
+    const k = w.key + w.untracked.length; if (k === wCodeKey) return; wCodeKey = k;
+    const files = w.status.filter(x => !x.endsWith('TODO.md'));
+    $('#wCodeTop').textContent = files.length ? `${files.length} file(s) changed since the last finished item: ${files.map(x => x.slice(3)).join(', ')}` : '';
+    let html = diffHtml(w.diff);
+    for (const u of w.untracked) if (u.text != null) html += `<div class="fh">${esc(u.path)} (new file)</div>` + u.text.split('\n').slice(0, 80).map(l => `<div class="l a">+${esc(l)}</div>`).join('');
+    $('#wCode').innerHTML = `<div class="diff">${html || '<div class="empty">No code changes right now. Qwen is reading or planning, or the last item was just saved.</div>'}</div>`;
+  } catch (e) {}
+}
+setInterval(renderWatch, 2000);
+setInterval(renderWatchPics, 5000);
+setInterval(pollWatchCode, 5000);
+
+// Talk: the TODO list, delete, start/restart, chat clean-up
+async function loadTalkTodo() {
+  let T; try { T = await get('/api/todo'); } catch (e) { return; }
+  TODO = T;
+  const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
+  const open = T.items.map((it, k) => ({...it, k})).filter(it => !it.done), cur = open.length ? open[0].k : -1;
+  $('#talkTodoHint').textContent = `${T.items.length - open.length} done · ${open.length} to do` + (running ? ' · loop running' : ' · loop stopped');
+  $('#talkTodo').innerHTML = open.length ? open.map((it, n) => `<li class="${it.k === cur ? 'cur' : ''}" data-i="${it.k}"><b>${n + 1}.</b><span>${esc(it.text)}</span>
+    <button data-t="here" title="Make Qwen start on this item">▶</button><button data-t="del" ${running && it.k === cur ? 'disabled title="Qwen is working on this one. Stop or restart first."' : 'title="Delete this item"'}>✕</button></li>`).join('')
+    : '<li><span>Nothing left to do. Add a task above ("add a task: …").</span></li>';
+  $('#talkStart').disabled = $('#talkStart2').disabled = !!(SYS && SYS.loop) || !open.length;
+}
+async function deleteItem(i) {
+  const it = TODO.items[i]; if (!it) return;
+  if (!confirm('Delete this item from the TODO list?\n\n' + it.text.slice(0, 240) + '\n\n(↶ Undo brings it back.)')) return false;
+  const r = await post('/api/todo', {op: 'delete', i, hash: TODO.hash});
+  toast(r.ok ? 'Deleted. ↶ Undo brings it back.' : r.msg, 8000);
+  await loadTalkTodo(); if (VIEW === 'todo') loadTodo(); return r.ok;
+}
+$('#talkTodo').addEventListener('click', async e => {
+  const t = e.target.dataset.t; if (!t) return;
+  const i = +e.target.closest('li[data-i]').dataset.i;
+  if (t === 'del') return deleteItem(i);
+  if (t === 'here') { await restartQwen(TODO.items[i].text); setTimeout(loadTalkTodo, 6000); }
+});
+async function startTodo() {
+  if (SYS && SYS.loop) return toast('The TODO list is already running. Use ↻ Restart to start it over.');
+  if (!confirm(`Start Qwen on the TODO list for ${S.name}, from the first unfinished item?` + (SYS && SYS.mode === 'off' ? '\n\nQwen is off, so he is started first (about a minute).' : ''))) return;
+  const r = await post('/api/loop', {action: 'restart', clear_blocked: false});
+  toast(r.ok ? 'Starting Qwen on the TODO list…' : r.msg, 8000); pollSys(); setTimeout(loadTalkTodo, 6000);
+}
+$('#talkStart').onclick = startTodo; $('#talkStart2').onclick = startTodo;
+async function restartAI() {
+  const ls = (SYS && SYS.launchers) || [];
+  const cur = ls.find(l => l.label === (SYS && SYS.mode)) || ls[0];
+  if (!cur) return toast('Add your server start command to "launchers" in config.json first.', 8000);
+  const mode = cur.id;
+  const msg = SYS && SYS.loop ? 'Restart Qwen himself (his AI server)? He finishes the task he is on first, then restarts, then carries on with the TODO list.'
+    : 'Restart Qwen himself (his AI server)? It takes about a minute.';
+  if (!confirm(msg)) return;
+  const r = await post('/api/mode', {mode, resume: !!(SYS && SYS.loop)});
+  toast(r.ok ? (r.msg === 'queued' ? 'Qwen restarts after the current task.' : 'Restarting Qwen…') : r.msg, 8000); pollSys();
+}
+$('#talkRestartAI').onclick = restartAI;
+$('#talkUndo').onclick = async () => {
+  if (!confirm('Undo the last change made to the TODO list?')) return;
+  const r = await post('/api/todo', {op: 'undo'}); toast(r.ok ? 'Undone.' : r.msg, 8000); loadTalkTodo();
+};
+$('#clearChat').onclick = () => { if (!confirm('Clear the whole chat?')) return; $('#chat').innerHTML = ''; chatHistory = []; };
+$('#chat').addEventListener('click', e => {
+  if (!e.target.classList.contains('del')) return;
+  const m = e.target.closest('.msg'), txt = m.firstChild ? m.firstChild.textContent : '';
+  const k = chatHistory.findIndex(h => h.content === txt); if (k >= 0) chatHistory.splice(k, 1);
+  m.remove();
+});
+setInterval(() => { if (VIEW === 'talk') loadTalkTodo(); }, 10000);
+// Spoken/typed commands for the list
+function talkCommand(text) {
+  const t = text.trim().replace(/[.!?]+$/, '');
+  let m = t.match(/^(?:please\s+)?(?:delete|remove|cross off|take off)\s+(?:item|task|number|no\.?)?\s*#?(\d+)(?:\s+(?:from|off)\s+the\s+(?:todo\s+)?list)?$/i);
+  if (m) {
+    addMsg('me', text); $('#chatIn').value = '';
+    const open = TODO ? TODO.items.map((it, k) => ({...it, k})).filter(it => !it.done) : [];
+    const it = open[+m[1] - 1];
+    if (!it) { addMsg('sys', `There is no item ${m[1]} on the list (it has ${open.length}).`); return true; }
+    deleteItem(it.k).then(ok => addMsg('sys', ok ? `Deleted item ${m[1]}.` : 'Kept it.'));
+    return true;
+  }
+  m = t.match(/^(?:please\s+)?(?:delete|remove|cross off)\s+(?:the\s+)?(.{3,}?)\s*(?:task|item)?(?:\s+(?:from|off)\s+the\s+(?:todo\s+)?list)?$/i);
+  if (m && TODO) {
+    const words = m[1].toLowerCase().split(/\W+/).filter(w => w.length > 2 && !['task', 'item', 'one', 'the'].includes(w));
+    const open = TODO.items.map((it, k) => ({...it, k})).filter(it => !it.done);
+    const scored = open.map(it => ({it, n: words.filter(w => it.text.toLowerCase().includes(w)).length})).sort((a, b) => b.n - a.n);
+    if (words.length && scored.length && scored[0].n > 0 && (!scored[1] || scored[0].n > scored[1].n)) {
+      addMsg('me', text); $('#chatIn').value = '';
+      deleteItem(scored[0].it.k).then(ok => addMsg('sys', ok ? 'Deleted: ' + scored[0].it.text.slice(0, 100) : 'Kept it.'));
+      return true;
+    }
+  }
+  if (/^(?:please\s+)?(?:re-?start|restart qwen|restart the (?:todo )?(?:list|loop)|start (?:over|again))(?:\s+(?:on\s+)?the\s+todo\s+list)?$/i.test(t)) { addMsg('me', text); $('#chatIn').value = ''; restartQwen(); return true; }
+  if (/^(?:please\s+)?(?:start|begin|run|go)(?:\s+(?:on|with))?\s+(?:the\s+)?(?:todo|to-do)\s*(?:list|loop)?$|^(?:get to work|start working)$/i.test(t)) { addMsg('me', text); $('#chatIn').value = ''; SYS && SYS.loop ? addMsg('sys', 'Qwen is already working on the TODO list.') : startTodo(); return true; }
+  if (/^(?:please\s+)?restart (?:yourself|qwen himself|your (?:server|brain))$/i.test(t)) { addMsg('me', text); $('#chatIn').value = ''; restartAI(); return true; }
+  return false;
+}
+
+// Talk: turn something the user says or types into TODO tasks (Qwen breaks it down, the user checks it, then it is added)
+const TASK_RE = /^(?:(?:please\s+)?(?:add|put|make)\s+(?:this\s+|that\s+)?(?:a\s+)?(?:new\s+)?(?:task|item|todo|to-do)s?(?:\s+(?:to|on)\s+(?:the|my)\s+(?:todo|to-do)?\s*list)?|(?:add|put)\s+(?:this\s+|that\s+)?(?:to|on)\s+(?:the|my)\s+(?:todo|to-do)\s*list|new\s+(?:task|item|todo)|todo|to-do)\s*[:,.-]?\s+/i;
+async function talkToTasks(text) {
+  text = (text || '').trim();
+  if (!text) { const last = [...document.querySelectorAll('#chat .me')].pop(); text = last ? last.textContent.trim() : ''; }
+  if (!text) return toast('Type or say the job first, then press 📋 Make TODO tasks.');
+  text = text.replace(TASK_RE, '').trim() || text;
+  addMsg('me', '📋 ' + text); $('#chatIn').value = '';
+  const w = addMsg('sys', SYS && SYS.loop ? 'Qwen is breaking that into tasks (he pauses his coding for a few seconds)…' : 'Qwen is breaking that into tasks…');
+  let r;
+  try { r = await post('/api/breakdown', {text}); } catch (e) { r = {ok: false, msg: 'Could not reach Qwen.'}; }
+  w.remove();
+  if (!r.ok || !r.parts || !r.parts.length) { addMsg('sys', (r.msg || 'Qwen gave no tasks back.') + ' Showing my own suggestion instead.'); r = {parts: null}; }
+  else {
+    addMsg('qwen', `I'd do that as ${r.parts.length} task${r.parts.length > 1 ? 's' : ''}:\n` + r.parts.map((x, i) => `${i + 1}. ${x}`).join('\n'));
+    speak(`I'd do that as ${r.parts.length} task${r.parts.length > 1 ? 's' : ''}. Check them, then press Add to put them on the list.`);
+  }
+  if (!TODO) await loadTodo();
+  openAdd(text, null, r.parts);
+}
+async function ask(text) {
+  text = text.trim(); if (!text) return;
+  if (talkCommand(text)) return;
+  if (TASK_RE.test(text)) return talkToTasks(text);
+  if (/^(redirect|steer|change of plan)\b[:,]?\s*/i.test(text)) { $('#steerText').value = text.replace(/^(redirect|steer|change of plan)\b[:,]?\s*/i, ''); toast('Put into the Redirect box. Pick how to use it.'); return; }
+  addMsg('me', text); $('#chatIn').value = '';
+  if (/^(status|what('| a)?re you (doing|working on)|what are you up to|how('s| is) it going|progress|where are you|how far)/i.test(text)) { const a = statusText(); addMsg('qwen', a); speak(a); return; }
+  const w = addMsg('sys', 'Qwen will answer after its current step…');
+  chatHistory.push({role: 'user', content: text});
+  try {
+    const b = addMsg('qwen', '…');
+    const reply = await askStream(text, b);
+    w.remove();
+    if (!reply) { b.remove(); addMsg('sys', 'No answer came back.'); return; }
+    chatHistory.push({role: 'assistant', content: reply});
+  } catch (e) { w.textContent = 'Could not reach Qwen.'; }
+}
+$('#chatSend').onclick = () => ask($('#chatIn').value);
+$('#talkTasks').onclick = () => talkToTasks($('#chatIn').value);
+$('#chatIn').onkeydown = e => { if (e.key === 'Enter') ask($('#chatIn').value); };
+$('#quickStatus').onclick = () => { const a = statusText(); addMsg('qwen', a); speak(a); };
+
+// ---- speech in
+let rec = null, chunks = [], recog = null;
+$('#micBtn').onclick = async () => {
+  const btn = $('#micBtn');
+  if ($('#sttMode').value === 'browser') {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('This browser has no speech recognition. Use Offline (Whisper).');
+    if (recog) { recog.stop(); return; }
+    recog = new SR(); recog.lang = 'en-US'; recog.interimResults = false;
+    recog.onresult = e => ask(e.results[0][0].transcript);
+    recog.onend = () => { recog = null; btn.classList.remove('rec'); };
+    btn.classList.add('rec'); recog.start(); return;
+  }
+  if (rec && rec.state === 'recording') { rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    chunks = []; rec = new MediaRecorder(stream);
+    rec.ondataavailable = e => chunks.push(e.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop()); btn.classList.remove('rec');
+      const w = addMsg('sys', 'Listening back…');
+      const r = await fetch('/api/stt', {method: 'POST', headers: {'Content-Type': rec.mimeType || 'audio/webm'}, body: new Blob(chunks, {type: rec.mimeType})});
+      const d = await r.json(); w.remove();
+      if (d.error) return addMsg('sys', 'Speech recognition failed: ' + d.error);
+      if (!d.text) return addMsg('sys', 'I did not catch that.');
+      ask(d.text);
+    };
+    rec.start(); btn.classList.add('rec'); $('#faceSay').textContent = 'Listening… click the mic again when you are done.';
+  } catch (e) { toast('No microphone access: ' + e.message); }
+};
+
+// ---- redirect
+async function loadSteer() {
+  const d = await get('/api/steer');
+  let t = [];
+  if (d.once.trim()) t.push(`<b>Next try:</b> ${esc(d.once.trim())} <a href="#" data-clr="once">clear</a>`);
+  if (d.always.trim()) t.push(`<b>Every item:</b> ${esc(d.always.trim())} <a href="#" data-clr="always">clear</a>`);
+  if (d.used.length) t.push('<b>Recently used:</b> ' + d.used.slice(0, 3).map(u => esc(u.text.slice(0, 90))).join(' · '));
+  const lp = SYS && SYS.loop;
+  if (lp && !lp.sees_flag) t.push('<span style="color:var(--warn)">The running loop was started before Redirect existed, so it only reads notes after a restart. "Stop this try now" restarts it.</span>');
+  $('#steerInfo').innerHTML = t.join('<br>');
+  $('#steerInfo').querySelectorAll('[data-clr]').forEach(a => a.onclick = async e => { e.preventDefault(); await post('/api/steer', {kind: a.dataset.clr, text: ''}); loadSteer(); });
+}
+async function saveSteer(kind) {
+  const text = $('#steerText').value.trim(); if (!text) return toast('Write a note first.');
+  await post('/api/steer', {kind, text}); $('#steerText').value = '';
+  toast(kind === 'once' ? 'Saved. Qwen follows it when the next try or item starts.' : 'Saved. Qwen follows it on every item until you clear it.');
+  speak(kind === 'once' ? 'Got it. I will follow that on my next try.' : 'Got it. I will keep that in mind for every item.'); loadSteer();
+}
+$('#steerOnce').onclick = () => saveSteer('once'); $('#steerAlways').onclick = () => saveSteer('always');
+$('#steerNow').onclick = async () => {
+  const text = $('#steerText').value.trim();
+  if (!confirm('Stop the current try now? Its unfinished changes are undone (saved in data\\rejected) and the loop restarts on the same item' + (text ? ' with your note.' : '.'))) return;
+  if (text) { await post('/api/steer', {kind: 'once', text}); $('#steerText').value = ''; }
+  toast('Stopping the try…'); const r = await post('/api/stoptry', {restart: true});
+  addMsg('sys', r.msg || (r.ok ? 'Done.' : 'Could not stop the try.')); if (r.ok) speak('Okay, I stopped that try and I am starting over with your note.');
+  loadSteer(); pollSys();
+};
+
+// remember voice settings
+for (const id of ['ttsMode', 'sttMode', 'speakUpdates']) {
+  const el = document.getElementById(id), k = 'qwen-' + id, v = localStorage.getItem(k);
+  if (v !== null) { if (el.type === 'checkbox') el.checked = v === '1'; else el.value = v; }
+  el.onchange = () => localStorage.setItem(k, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value);
+}
+let PIPER_VOICES = [], PIPER_DEFAULT = 'en_US-ryan-medium';
+const prettyPiper = n => { const m = n.match(/^([a-z]{2})_([A-Z]{2})-(.+)-(low|medium|high|x_low)$/); return m ? `${m[3].replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())} (${m[2] === 'GB' ? 'British' : m[2] === 'US' ? 'American' : m[2]})` : n; };
+function fillVoices() {
+  const mode = $('#ttsMode').value, sel = $('#voicePick');
+  sel.style.display = mode === 'off' ? 'none' : '';
+  let opts = [];
+  if (mode === 'piper') opts = PIPER_VOICES.map(n => [n, prettyPiper(n)]);
+  else if (mode === 'browser' && window.speechSynthesis) {
+    const vs = speechSynthesis.getVoices().slice().sort((a, b) => (/^en/.test(b.lang) - /^en/.test(a.lang)) || a.name.localeCompare(b.name));
+    opts = vs.map(v => [v.name, `${v.name.replace(/^Microsoft /, '').replace(/ Online \(Natural\)/, ' (natural)')} · ${v.lang}`]);
+  }
+  const saved = localStorage.getItem('qwen-voice-' + mode) || (mode === 'piper' ? PIPER_DEFAULT : (browserVoice() || {}).name);
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('') || '<option value="">default</option>';
+  if (opts.some(o => o[0] === saved)) sel.value = saved;
+}
+$('#voicePick').onchange = () => { localStorage.setItem('qwen-voice-' + $('#ttsMode').value, $('#voicePick').value); speak('Hi, this is my new voice.'); };
+$('#ttsMode').addEventListener('change', () => { stopSpeech(); fillVoices(); });
+{ const v = localStorage.getItem('qwen-voiceSpeed'); if (v) $('#voiceSpeed').value = v; }
+const showSpeed = () => $('#voiceSpeedVal').textContent = (+$('#voiceSpeed').value).toFixed(2).replace(/0$/, '') + '×';
+showSpeed();
+$('#voiceSpeed').oninput = showSpeed;
+$('#voiceSpeed').onchange = () => { localStorage.setItem('qwen-voiceSpeed', $('#voiceSpeed').value); };
+$('#voiceTest').onclick = () => { claimSpeaker(); speak('Hi. This is how I sound. I am working on your TODO list.'); };
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if ($('#ttsMode').value === 'browser') fillVoices(); };
+get('/api/voice').then(d => { PIPER_VOICES = d.piper_voices || []; PIPER_DEFAULT = d.default || PIPER_DEFAULT;
+  if (!d.offline) { $('#ttsMode').value = 'browser'; $('#sttMode').value = 'browser'; } fillVoices(); });
+setInterval(() => { updateFace(); watchEvents(); }, 1000);
+setInterval(() => { if (VIEW === 'talk') loadSteer(); }, 10000);
+
+
+// ---------------------------------------------------------------- 6. time left + history
+let HIST = null;
+async function pollHist() {
+  try { HIST = await get('/api/history'); } catch (e) { return; }
+  const E = HIST.eta, st = HIST.stats;
+  if (E && E.items_left) {
+    const h = Math.floor(E.minutes_left / 60), m = Math.round(E.minutes_left % 60);
+    const fin = new Date(E.finish_at * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+    $('#eta').textContent = `About ${h ? h + ' h ' : ''}${m} min left · done around ${fin} (about ${E.per_item} min per item, failed tries included)`;
+  } else $('#eta').textContent = S && S.todo && !S.todo.open ? 'All done!' : '';
+  if (st.tries) $('#tally').textContent = `${st.passed} passed · ${st.failed} failed · ${st.pass_rate}% pass rate`;
+  const rs = HIST.history.slice(-16);
+  if (rs.length) $('#recent').innerHTML = rs.map(r => `<div class="step ${r.result === 'passed' ? 'done' : 'fail'}" style="flex:0 0 auto;cursor:default" title="${esc(r.item)}\n${r.result} ${r.mins ?? ''} min ${esc(r.why || '')}">${r.result === 'passed' ? '✓' : '✗'} ${r.mins != null ? Math.round(r.mins * 10) / 10 : ''}m</div>`).join('');
+  if (VIEW === 'history') renderHist();
+}
+function renderHist() {
+  if (!HIST) return;
+  const h = HIST.history.filter(x => x.mins != null).slice(-60), st = HIST.stats;
+  $('#histStats').textContent = st.tries ? `${st.tries} tries · ${st.pass_rate}% passed · ${st.avg_pass_mins} min average for a passing item` : '';
+  const W = 1000, H = 180, max = Math.max(5, ...h.map(x => x.mins)), bw = W / Math.max(h.length, 1);
+  $('#histChart').innerHTML = h.length ? `<svg viewBox="0 0 ${W} ${H + 20}" preserveAspectRatio="none">
+    ${[0.25, 0.5, 0.75, 1].map(f => `<line x1="0" x2="${W}" y1="${H - f * H}" y2="${H - f * H}" stroke="#2a2f3a"/><text x="2" y="${H - f * H - 3}" fill="#8b93a5" font-size="11">${Math.round(max * f)} min</text>`).join('')}
+    ${h.map((x, i) => `<rect x="${i * bw + 2}" y="${H - x.mins / max * H}" width="${Math.max(2, bw - 4)}" height="${x.mins / max * H}" rx="2" fill="${x.result === 'passed' ? '#3fbf7f' : '#ef5b5b'}"><title>${esc(x.start)} · ${esc(x.item.slice(0, 120))}\n${x.result} in ${x.mins} min</title></rect>`).join('')}
+  </svg>` : '<div class="empty">No finished tries recorded yet.</div>';
+  $('#histList').innerHTML = HIST.history.slice().reverse().map(x => `<div class="row" style="cursor:default"><span class="h" style="color:${x.result === 'passed' ? 'var(--ok)' : 'var(--bad)'}">${x.result === 'passed' ? '✓' : '✗'}</span><span class="s" title="${esc(x.item)}">${esc(x.item)}</span><span class="m">${x.mins ?? '?'} min · try ${x.attempt} · ${esc(x.start.slice(5, 16))}${x.commit ? ' · ' + esc(x.commit) : ''}</span></div>`).join('');
+  renderBigCharts();
+}
+
+// ---------------------------------------------------------------- 10. live charts
+let METRIC = [];
+async function pollMetrics() { try { METRIC = (await get('/api/metrics?n=720')).points; } catch (e) {} if (VIEW === 'history') renderBigCharts(); }
+function spark(key, max, color, n) {
+  const pts = METRIC.slice(-(n || 120)).map(p => p[key]).map(v => v == null ? 0 : v);
+  if (pts.length < 2) return '';
+  const W = 200, H = 20, mx = max || Math.max(1, ...pts);
+  const d = pts.map((v, i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - Math.min(1, v / mx) * H).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="0,${H} ${d} ${W},${H}" fill="${color}22" stroke="none"/><polyline points="${d}" fill="none" stroke="${color}" stroke-width="1.5"/></svg>`;
+}
+function bigChart(title, series, max, unit) {
+  const W = 600, H = 140, n = Math.max(2, METRIC.length);
+  const lines = series.map(([key, color, label]) => {
+    const d = METRIC.map((p, i) => `${(i / (n - 1) * W).toFixed(1)},${(H - Math.min(1, (p[key] || 0) / max) * H).toFixed(1)}`).join(' ');
+    return `<polyline points="${d}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+  }).join('');
+  const legend = series.map(([key, color, label]) => { const last = METRIC.length ? METRIC[METRIC.length - 1][key] : null; return `<span style="color:${color}">● ${label}${last != null ? ': ' + (Math.round(last * 10) / 10) + unit : ''}</span>`; }).join(' &nbsp; ');
+  return `<div><div class="small" style="display:flex;justify-content:space-between"><b style="color:var(--text)">${title}</b><span>${legend}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:140px;background:#0c0e12;border:1px solid var(--line);border-radius:6px">
+    ${[0.5].map(f => `<line x1="0" x2="${W}" y1="${H * f}" y2="${H * f}" stroke="#20242c"/>`).join('')}${lines}</svg>
+    <div class="small" style="display:flex;justify-content:space-between"><span>1 hour ago</span><span>max ${max}${unit}</span><span>now</span></div></div>`;
+}
+function renderBigCharts() {
+  if (!METRIC.length) return;
+  const last = METRIC[METRIC.length - 1];
+  $('#bigCharts').innerHTML = [
+    bigChart('Qwen writing speed', [['tps', '#6aa9ff', 'write']], 100, ' tok/s'),
+    bigChart('Qwen reading speed', [['rtps', '#c58cff', 'read']], 3000, ' tok/s'),
+    bigChart('Graphics card load', [['g0_util', '#3fbf7f', last.g0_name || 'GPU 1'], ['g1_util', '#e7b04a', last.g1_name || 'GPU 2'], ['cpu', '#4fc3c9', 'CPU']], 100, '%'),
+    bigChart('Memory used', [['ram', '#f08bc0', 'RAM'], ['g0_mem', '#3fbf7f', (last.g0_name || 'GPU 1') + ' VRAM'], ['g1_mem', '#e7b04a', (last.g1_name || 'GPU 2') + ' VRAM']], Math.ceil(last.ram_total || 32), ' GB'),
+  ].join('');
+}
+
+// ---------------------------------------------------------------- 8 + 12. notifications, phone access
+async function loadLan() {
+  let d; try { d = await get('/api/lan'); } catch (e) { return; }
+  $('#notifyOn').checked = d.notify;
+  const loc = d.local;
+  $('#lanInfo').innerHTML = (d.running ? `<span class="dot on"></span>On: open <b>${esc(d.url)}</b> on your phone (same Wi-Fi).` : `<span class="dot"></span>Off.${d.ip ? ' This PC is ' + esc(d.ip) + ' on your network.' : ''}`) +
+    `<br>PIN ${d.has_pin ? 'is set' : '<b>not set yet</b>'} · Windows Firewall ${d.firewall ? 'allows it' : '<b>blocks it until you allow it</b>'}${d.sessions ? ' · ' + d.sessions + ' signed-in device(s)' : ''}`;
+  $('#lanToggle').textContent = d.enabled ? 'Turn off' : 'Turn on';
+  $('#lanToggle').dataset.on = d.enabled ? '1' : '0';
+  for (const id of ['lanToggle', 'lanFw', 'lanSetPin', 'lanPin']) $('#' + id).disabled = !loc;
+  $('#lanFw').disabled = !loc || d.firewall;
+}
+$('#notifyOn').onchange = async e => { await post('/api/notify', {on: e.target.checked}); toast(e.target.checked ? 'Notifications on. You should see a test one now.' : 'Notifications off.'); };
+$('#lanSetPin').onclick = async () => { const pin = $('#lanPin').value.trim(); const r = await post('/api/lan', {pin}); toast(r.ok ? 'PIN saved. Devices that were signed in must sign in again.' : r.msg); $('#lanPin').value = ''; loadLan(); };
+$('#lanToggle').onclick = async () => {
+  const on = $('#lanToggle').dataset.on !== '1';
+  if (on && !confirm('Turn on phone access? Devices on your home network can open the dashboard with the PIN, including its buttons (start/stop, modes, TODO edits).')) return;
+  const r = await post('/api/lan', {enabled: on}); toast(r.ok ? (on ? 'Phone access is on.' : 'Phone access is off.') : r.msg); loadLan();
+};
+$('#lanFw').onclick = async () => { if (!confirm('Windows will ask for permission (an admin prompt) to let devices on your home network reach the dashboard port 8765. Private networks only. Continue?')) return; await post('/api/lan/firewall'); toast('Approve the Windows prompt. This page updates in a few seconds.'); setTimeout(loadLan, 8000); };
+
+// ---------------------------------------------------------------- 9. hands-free voice
+// Hold Space to talk (outside text boxes)
+let spaceDown = false;
+const typing = () => { const a = document.activeElement; return a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable); };
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || typing()) return;
+  e.preventDefault(); if ((rec && rec.state === 'recording') || recog) return;
+  spaceDown = true; $('#micBtn').click(); toast('Listening… let go of Space to send.', 2500);
+});
+document.addEventListener('keyup', e => {
+  if (e.code !== 'Space' || !spaceDown) return;
+  e.preventDefault(); spaceDown = false;
+  let tries = 0;
+  const stop = () => {
+    if (recog) { recog.stop(); return; }
+    if (rec && rec.state === 'recording') { setTimeout(() => rec.stop(), 250); return; }
+    if (++tries < 15) setTimeout(stop, 150);
+  };
+  stop();
+});
+// Spoken replies sentence by sentence, while Qwen is still writing (queueSpeak above)
+async function askStream(text, bubble) {
+  stopSpeech(); claimSpeaker();
+  const r = await fetch('/api/chatstream', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: text, history: chatHistory.slice(0, -1)})});
+  const rd = r.body.getReader(), dec = new TextDecoder();
+  let full = '', spoken = 0;
+  while (true) {
+    const {done, value} = await rd.read(); if (done) break;
+    full += dec.decode(value, {stream: true});
+    bubble.textContent = full.replace(/<think>[\s\S]*?<\/think>/g, '').trim() || '…';
+    $('#chat').scrollTop = 1e9;
+    const clean = full.replace(/<think>[\s\S]*?<\/think>/g, '');
+    const m = clean.slice(spoken).match(/^[\s\S]*?[.!?](\s|$)/);
+    if (m) { queueSpeak(m[0].trim()); spoken += m[0].length; }
+  }
+  const clean = full.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  addDel(bubble);
+  if (clean.length > spoken) queueSpeak(clean.slice(spoken));
+  return clean;
+}
+// Narrator: a short spoken summary every few minutes (built from the dashboard, so it costs Qwen nothing)
+let narrMark = null, narrLast = Date.now();
+function narration() {
+  if (!S || S.run_state !== 'running' || !S.current) return null;
+  const R = S.current, feed = S.feed.filter(f => f.r === R.round);
+  const from = narrMark && narrMark.round === R.round ? narrMark.n : 0;
+  const recent = feed.slice(from);
+  narrMark = {round: R.round, n: feed.length};
+  const edits = recent.filter(f => f.kind === 'edit').length, runs = recent.filter(f => f.kind === 'cmd').length;
+  const lastSay = recent.filter(f => f.kind === 'say').slice(-1)[0];
+  let t = `Still on ${shortItem(R.item)}${window.ON_STEP ? ', plan step ' + window.ON_STEP + ' of ' + (window.PLAN_STEPS || []).length : ''}. `;
+  if (edits || runs) t += `Since my last update: ${edits} edit${edits === 1 ? '' : 's'} and ${runs} command${runs === 1 ? '' : 's'}. `;
+  if (lastSay) t += (lastSay.text.replace(/\*\*/g, '').match(/^[^.!?\n]{8,160}[.!?]?/) || [''])[0];
+  return t;
+}
+setInterval(() => {
+  const n = +$('#narrate').value; if (!n || speaking || !isSpeaker()) return;
+  if (Date.now() - narrLast < n * 60000) return;
+  narrLast = Date.now(); const t = narration(); if (t) { addMsg('sys', '🗣 ' + t); queueSpeak(t); }
+}, 15000);
+
+// ---------------------------------------------------------------- 7. before/after on finished items
+async function beforeAfter(hash) {
+  if (!MEDIA) return '';
+  const R = MEDIA.renders.filter(x => x.frames.length && x.head);
+  const after = R.find(x => hash.startsWith(x.head) || x.head.startsWith(hash));
+  if (!after) return '<div class="small" style="margin:6px 0">No game render of this commit was kept (renders happen at most every 3 minutes).</div>';
+  const before = R.find(x => x.id < after.id && x.head !== after.head);
+  const f = i => Math.min(3, i.frames.length - 1);
+  return `<div class="cmp" style="margin:8px 0">${before ? `<div><img class="big" src="${fileUrl(before.frames[f(before)])}" data-z="1"><div class="cap">Before (${esc(before.head)})</div></div>` : '<div class="empty">No earlier render.</div>'}
+    <div><img class="big" src="${fileUrl(after.frames[f(after)])}" data-z="1"><div class="cap">After (${esc(after.head)})</div></div></div>`;
+}
+
+// wiring + settings
+$('#sbsToggle').checked = localStorage.getItem('qwen-sbs') === '1';
+$('#sbsToggle').onchange = e => { localStorage.setItem('qwen-sbs', e.target.checked ? '1' : '0'); lastLiveKey = ''; if (codeTab === 'live') pollCode(); else showCommits(); };
+{ const v = localStorage.getItem('qwen-narrate'); if (v) $('#narrate').value = v; $('#narrate').onchange = e => { localStorage.setItem('qwen-narrate', e.target.value); narrLast = Date.now(); }; }
+pollHist(); setInterval(pollHist, 30000);
+pollMetrics(); setInterval(pollMetrics, 10000);
+loadLan();
+
+pollSys(); setInterval(pollSys, 3000);
+setInterval(() => { if (VIEW === 'todo' && !document.activeElement.isContentEditable) loadTodo(); }, 8000);
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollState(); lastLiveKey = ''; pollCode(); pollMedia(); pollSys(); } });
+window.addEventListener('focus', () => { if (!MEDIA) pollMedia(); });
+pollState(); pollCode(); pollMedia();
+setTimeout(() => { if (!MEDIA) pollMedia(); }, 1500);
+setInterval(pollState, 2000);
+setInterval(() => { if (codeTab === 'live') pollCode(); }, 4000);
+setInterval(pollMedia, 15000);
+
+// ---------------------------------------------------------------- Setup tab
+let SU = null;
+const ACT = {keep: '#3fbf7f', replace: '#e7b04a', install: '#6aa9ff', optional: '#8b93a5', info: '#8b93a5'};
+function renderSetup(d) {
+  SU = d || SU; if (!SU) return;
+  const s = SU.scan, p = SU.plan;
+  if (!$('#suDir').value) $('#suDir').value = (p && p.install_dir) || (s && s.install_dir) || SU.install_default;
+  if (s) {
+    const g = s.gpus.map(x => `${esc(x.name.replace('NVIDIA GeForce ', ''))} · ${x.vram_gb} GB · PCIe ${x.pcie_gen_max || '?'}.0 x${x.pcie_width || '?'}${x.pcie_width && x.pcie_width_max && x.pcie_width < x.pcie_width_max ? ' (of x' + x.pcie_width_max + ')' : ''} · driver ${esc(x.driver)}`)
+      .concat(s.other_gpus.map(x => `${esc(x.name)}${x.integrated ? ' (integrated, not used)' : ''}`));
+    $('#suSys').innerHTML = `<table class="kv">
+      <tr><td>System</td><td>${esc(s.os)} · ${esc(s.arch)}</td></tr>
+      <tr><td>Processor</td><td>${esc(s.cpu)} · ${s.cores || '?'} cores / ${s.threads} threads</td></tr>
+      <tr><td>RAM</td><td>${s.ram_gb} GB (${s.ram_free_gb} GB free now)</td></tr>
+      <tr><td>Graphics</td><td>${g.join('<br>') || 'no supported graphics card found'}</td></tr>
+      <tr><td>Free disk</td><td>${s.disk_free_gb ?? '?'} GB where the files go</td></tr></table>`;
+    $('#suAdvice').innerHTML = (s.advice || []).map(a => `<div style="margin:6px 0"><b style="color:${ACT[a.action] || '#ccc'};text-transform:uppercase;font-size:11px">${esc(a.action)}</b> <b>${esc(a.part)}</b><div class="small">${esc(a.detail)}</div>` +
+      (a.action === 'keep' && /port (\d+)/.test(a.part) && /Qwen 4/.test(a.detail) ? `<button class="useSrv" data-url="http://127.0.0.1:${a.part.match(/port (\d+)/)[1]}">Use this server</button>` : '') + '</div>').join('');
+    $('#suAdvice').querySelectorAll('.useSrv').forEach(b => b.onclick = async () => { const r = await post('/api/setup/useserver', {url: b.dataset.url}); toast(r.msg); });
+    const t = s.tools;
+    $('#suTools').innerHTML = [['node', 'Node.js', t.node], ['git', 'git', t.git], ['cline', 'Cline CLI', t.cline], ['voice', 'Offline voice', t.voice ? 'installed' : '']]
+      .map(([k, n, v]) => v ? `<span class="pill">✓ ${n} ${esc(typeof v === 'string' ? v.replace('git version ', '') : '')}</span>` : `<button data-tool="${k}">Install ${n}</button>`).join('') + '<button id="suRecheck">Re-check</button>';
+    $('#suTools').querySelectorAll('[data-tool]').forEach(b => b.onclick = async () => {
+      if (!confirm(`Install ${b.textContent.replace('Install ', '')}? An installer opens in a new window${b.dataset.tool === 'node' || b.dataset.tool === 'git' ? ' (winget, from the official package)' : ''}.`)) return;
+      const r = await post('/api/setup/tool', {name: b.dataset.tool}); toast(r.msg, 8000); });
+    $('#suRecheck').onclick = () => runSetup('scan');
+  }
+  if (p) {
+    $('#suVerdict').innerHTML = `<div class="note">${esc(p.verdict)}</div>` + (p.platform_ok ? '' : '<div class="note">Automatic downloads and tuning are Windows-only in this version. On Linux or macOS, install llama.cpp yourself and point server.url at it.</div>');
+    $('#suOptions').innerHTML = '<table class="kv"><tr><td></td><td>Quant</td><td>Weights</td><td>On this PC</td></tr>' + p.options.map(o =>
+      `<tr><td><input type="radio" name="suQ" value="${o.quant}" ${o.quant === p.quant ? 'checked' : ''} ${o.fits ? '' : 'disabled'}></td><td title="${esc(o.note)}"><b>${o.quant}</b>${o.quant === p.recommended ? ' ★' : ''}</td><td>${o.weights_gb} GB</td><td>${o.fits === 'gpu' ? 'fits on the GPU' : o.fits === 'split' ? 'GPU + RAM' : '<span style="color:#ef5b5b">too big</span>'}</td></tr>`).join('') + '</table><div class="small">★ recommended. Hover a quant for notes. All need the 11.5 GB n-gram file too.</div>';
+    $('#suVision').checked = !!p.vision;
+    $('#suProfiles').innerHTML = p.profiles.map(x => `<div><b>${esc(x.label)}</b>: ${x.ctx / 1024}K context${x.ncmoe != null ? ', ' + x.ncmoe + ' expert layers in RAM' : ''}${x.cache_mib ? ', ' + x.cache_mib + ' MiB expert cache' : ''}${x.devices ? ', ' + x.devices + (x.ts ? ' split ' + x.ts : '') : ''}, -ub ${x.ub}</div>`).join('');
+    const dl = SU.dl || {};
+    const prog = {}; (dl.files || []).forEach(f => prog[f.path] = f);
+    $('#suFiles').innerHTML = '<table class="kv">' + p.files.map(f => { const g = prog[f.path];
+      const st = f.have ? (f.reuse ? 'already on this PC' : 'downloaded') : g ? (g.state === 'downloading' ? Math.round(100 * g.done / f.size) + '% ' + (g.mbps ? g.mbps + ' MB/s' : '') : g.state) : (f.shared ? 'linked (same file)' : 'to download');
+      return `<tr><td>${esc(f.path)}</td><td>${f.size ? (f.size / 1e9).toFixed(1) + ' GB' : ''}</td><td title="${esc(f.reuse || '')}">${esc(st)}</td></tr>`; }).join('') +
+      `</table><div class="small">To download: <b>${p.download_gb} GB</b> into ${esc(p.install_dir)}${p.disk_ok ? '' : ' <b style="color:#ef5b5b">(not enough free disk space)</b>'}.</div>`;
+    $('#suDl').disabled = !!dl.running || p.download_gb === 0 || !p.platform_ok;
+    $('#suDlStop').disabled = !dl.running;
+    $('#suDlLog').innerHTML = (dl.log || []).slice(-8).reverse().map(e => `<div>${e.t} · ${esc(e.text)}</div>`).join('') + (dl.error ? `<div style="color:#ef5b5b">${esc(dl.error)}</div>` : '');
+  }
+  const X = SU.extras;
+  if (X && X.items) {
+    $('#suPlace').style.display = X.placement ? '' : 'none';
+    if (X.placement) $('#suPlace').innerHTML = esc(X.placement.how) + ` <span class="small">(${X.placement.measured ? 'measured by autotune' : 'estimate: run autotune for measured numbers'})</span>`;
+    $('#suExtras').innerHTML = '<table class="kv">' + X.items.map(i => {
+      const act = i.installed ? `<span class="pill">✓ installed</span>` : (i.rating === 'no' || i.needs_comfy) ? '' : `<button data-extra="${i.id}">${i.id === 'comfyui' || i.id === 'mcp' ? 'Install' : 'Download'}${i.size_gb ? ' (' + i.size_gb + ' GB)' : ''}</button>`;
+      return `<tr><td style="min-width:190px"><b>${esc(i.name)}</b><div class="small">${esc(i.what)}</div></td><td style="white-space:nowrap"><span class="rate ${i.rating}">${{yes: 'can run', limited: 'limited', no: "can't run"}[i.rating]}</span></td><td class="small">${esc(i.reason)}${i.installed && i.where ? '<br>' + esc(i.where) : ''}</td><td>${act}</td></tr>`; }).join('') + '</table>' +
+      (X.error ? `<div style="color:#ef5b5b">${esc(X.error)}</div>` : '');
+    $('#suExtras').querySelectorAll('[data-extra]').forEach(b => b.onclick = async () => {
+      const it = X.items.find(i => i.id === b.dataset.extra);
+      const msg = it.id === 'comfyui' ? 'Install ComfyUI into the dashboard\'s data folder? An installer opens in a new window (about 7 GB with PyTorch, 10-20 minutes).'
+        : it.id === 'mcp' ? 'Install Comfy MCP (Comfy-Org) so the TODO loop can give Qwen the ComfyUI tools? It goes into the dashboard\'s data folder.'
+        : `Download ${it.name} (${it.size_gb} GB)?` + (it.rating === 'limited' ? '\n\nNote: ' + it.reason : '');
+      if (!confirm(msg)) return;
+      runSetup('extra', {name: it.id}); });
+  }
+  const tu = SU.tune || {};
+  $('#suTune').disabled = !!tu.running || !p; $('#suTuneStop').disabled = !tu.running;
+  $('#suTune1').innerHTML = (tu.results || []).length ? '<table class="kv"><tr><td>Profile</td><td>Settings</td><td>Read tok/s</td><td>Write tok/s</td><td>VRAM GB</td><td>Loop request s</td></tr>' +
+    tu.results.map(r => `<tr><td>${esc(r.profile)}</td><td>moe ${r.flags.ncmoe ?? '-'} · cache ${r.flags.cache_mib || 0} · ub ${r.flags.ub}${r.flags.fa ? '' : ' · fa off'}</td>${r.error ? `<td colspan="4" style="color:#ef5b5b">${esc(r.error)}</td>` : `<td>${r.read_tps}</td><td>${r.write_tps}</td><td>${(r.peak_vram || []).join(' + ')}</td><td>${r.loop_s}</td>`}</tr>`).join('') + '</table>' : '';
+  $('#suTuneLog').innerHTML = (tu.log || []).slice(-10).reverse().map(e => `<div>${e.t} · ${esc(e.text)}</div>`).join('') + (tu.error ? `<div style="color:#ef5b5b">${esc(tu.error)}</div>` : '');
+}
+async function runSetup(what, extra) {
+  const body = Object.assign({install_dir: $('#suDir').value.trim(), vision: $('#suVision').checked, fast: $('#suFast').checked,
+    quant: (document.querySelector('input[name=suQ]:checked') || {}).value}, extra || {});
+  if (what === 'scan') delete body.vision;   // after a fresh check the server decides (on when vision files are already there)
+  $('#suScan').disabled = true; if (what === 'scan') $('#suSys').innerHTML = 'Checking this PC (about 10 seconds)…';
+  try {
+    let r = await post('/api/setup/' + what, body);
+    if (what === 'scan' && r.ok) r = await post('/api/setup/plan', body);
+    if (r.msg) toast(r.msg, 8000);
+    renderSetup(r);
+  } finally { $('#suScan').disabled = false; }
+}
+$('#suScan').onclick = () => runSetup('scan');
+$('#suPlan').onclick = () => runSetup('plan');
+$('#suDl').onclick = async () => { const p = SU && SU.plan; if (!p) return;
+  if (!confirm(`Download ${p.download_gb} GB into ${p.install_dir}?\n\n` + p.files.filter(f => !f.have && !f.shared).map(f => '• ' + f.path + ' (' + (f.size / 1e9).toFixed(1) + ' GB)').join('\n') + '\n\nFrom github.com/ggml-org/llama.cpp and huggingface.co/unsloth only.')) return;
+  runSetup('download'); };
+$('#suDlStop').onclick = () => runSetup('cancel');
+$('#suStopSrv').onclick = async () => { if (!confirm('Stop the model server now? Anything using it (Cline, the TODO loop, chats) loses it until it is started again.')) return; runSetup('stopserver'); };
+$('#suTune').onclick = async () => { if (!confirm('Start autotune? It uses the graphics card fully for 5 to 15 minutes per profile. Keep games and other GPU apps closed meanwhile.')) return; runSetup('tune'); };
+$('#suTuneStop').onclick = () => runSetup('canceltune');
+$('#suSave').onclick = async () => { if (!confirm('Write start-qwen4.ps1 into the install folder and set the server buttons on the Control tab?')) return; runSetup('save'); };
+setInterval(async () => { if (VIEW !== 'setup') return; const busy = SU && ((SU.dl && SU.dl.running) || (SU.tune && SU.tune.running)); if (busy || !SU) renderSetup(await get('/api/setup')); }, 2000);
+document.querySelector('nav button[data-v=setup]').addEventListener('click', async () => { renderSetup(await get('/api/setup')); });
+</script>
+</body>
+</html>

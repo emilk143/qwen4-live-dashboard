@@ -1,0 +1,8 @@
+# your own settings and everything the dashboard writes
+config.json
+data/
+__pycache__/
+*.pyc
+# logs the loop writes inside projects
+todo-run*.log
+.plan.md

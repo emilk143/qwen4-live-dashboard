@@ -1,0 +1,255 @@
+# Qwen Live
+
+**A local dashboard and hands-off coding loop for Qwen 4.** Watch your local Qwen 4 work through a TODO list in real
+time, steer it, talk to it, and let it set itself up and tune itself for your PC.
+
+![Live view](docs/screenshots/live.png)
+
+Qwen Live runs on your own PC. It talks to a local model server (llama.cpp, or any OpenAI-compatible server) and
+drives the [Cline](https://github.com/cline/cline) CLI through a TODO list: one small item at a time, with a plan, a
+check, a git commit when it passes and a clean undo when it fails. The dashboard shows everything as it happens.
+
+- **Live**: the current item, its plan and progress, every action the agent takes, the live code diff, tokens per
+  second, context fill, CPU, RAM and GPU use.
+- **Setup**: checks your PC, finds what is already installed, recommends the right Qwen 4 build, downloads it (after
+  you confirm) and benchmarks llama.cpp settings to find the fastest ones for your hardware. Optional extras (Qwen
+  vision, ComfyUI with music, sound and video models) each say whether your PC can run them.
+- **TODO list**: add, edit, reorder and split items; "Ask Qwen" breaks a big request into small, testable items.
+- **Talk**: chat with the model about what it is doing, by text or voice; redirect it mid-task.
+- **Control**: start the loop, stop after the current task, restart from any item, switch between the modes your PC
+  can run (Normal, Fast, All GPUs, Light + ComfyUI), start and stop ComfyUI, stop everything to free the GPU.
+- **Always visible**: the top bar shows which Qwen 4 is loaded (quant, context, mode); the Control tab adds its size,
+  vision and the llama.cpp build.
+- **History**: every try with its time and result, an ETA for the rest of the list, one-hour charts.
+- **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
+
+Version **1.0.0** · [Changelog](CHANGELOG.md) · MIT licence
+
+## Supported Qwen 4 models
+
+Qwen 4 is currently released as one open-weight model: **Qwen4-35B-A3B**, a mixture-of-experts model (35B
+parameters in total, about 3B active per token). Because only a few experts run per token, much of the model can
+stay in system RAM while the graphics card does the heavy work, so it runs well on ordinary gaming PCs.
+
+The Setup tab uses the GGUF builds from [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+Each quant is two files: the weights and an 11.5 GB n-gram ("engram") table. Most quants share the same table, so a
+second quant costs only its weights (Setup links the shared file instead of downloading it again).
+
+| Quant | Weights | Good for | Rough minimum |
+|---|---|---|---|
+| UD-Q8_K_XL / Q6_K_XL / Q5_K_XL | 40.5 / 30.5 / 27.8 GB | Highest quality, when the weights fit on your graphics card(s) | 32-48 GB of VRAM |
+| **UD-Q4_K_XL** | 24.7 GB | The clear quality step above Q3 | 16 GB VRAM + 48-64 GB RAM |
+| **UD-Q3_K_XL** (recommended) | 19.4 GB | Best balance for 12-16 GB cards with 32 GB RAM | 12 GB VRAM + 32 GB RAM |
+| UD-IQ2_M | 15.1 GB | Fast profile; lower quality | 8 GB VRAM + 32 GB RAM |
+| UD-IQ1_M | 10.8 GB | Last resort for small PCs | 8 GB VRAM + 16-24 GB RAM |
+
+Plus 11.5 GB on disk for the n-gram table, and 0.9 GB if you want vision (`mmproj-F16.gguf`, lets Qwen read
+screenshots). Other GGUF builds of Qwen4-35B-A3B (ggml-org, bartowski and others) also work if you start the
+server yourself; the Setup tab's downloads and tuning use the Unsloth files.
+
+**Measured** (llama.cpp b13132, Windows 11, PCIe 3.0, 128K context, 49K-token prompt):
+
+| Hardware | Profile | Reading | Writing |
+|---|---|---|---|
+| RTX 4070 Ti SUPER 16 GB + 32 GB RAM | UD-Q3_K_XL, 24 expert layers in RAM, 3 GB expert cache | ~1,260 tok/s | ~66 tok/s |
+| same + RTX 3070 Ti 8 GB (on a PCIe x1 riser) | UD-Q3_K_XL split over both cards by layer | ~2,565 tok/s | ~76 tok/s |
+| RTX 4070 Ti SUPER 16 GB + 32 GB RAM | UD-IQ2_M (Fast profile) | not measured | ~127 tok/s |
+| RTX 4070 Ti SUPER 16 GB + 32 GB RAM | UD-Q3_K_XL Light (room for ComfyUI) | ~710 tok/s | ~34 tok/s |
+
+Your numbers will differ; the Setup tab's autotune measures your own.
+
+## Supported model servers
+
+| Server | Works | Notes |
+|---|---|---|
+| **llama.cpp** (`llama-server`) | Fully | Recommended. Live tokens per second and context fill (from `/slots`), server profiles, Setup and autotune. Use build b13132 or newer. |
+| LM Studio | Yes | Start its local server (default `http://127.0.0.1:1234`) with a Qwen 4 GGUF loaded. Speed is shown for the dashboard's own chats only. |
+| Ollama | Yes | `http://127.0.0.1:11434`. Needs an Ollama version with Qwen 4 support and a Qwen 4 model pulled. Set `server.model` to its name. |
+| vLLM, SGLang, others | Yes | Any server with an OpenAI-compatible `/v1/chat/completions` and `/v1/models`. |
+
+Set the address in `config.json` (`server.url`), or press **Use this server** on the Setup tab when it finds one.
+
+## Requirements
+
+- **Windows 10 or 11** (the TODO loop and the Setup tab's downloads and tuning use PowerShell and Windows builds of
+  llama.cpp). The dashboard itself also runs on Linux and macOS, pointed at a server you start yourself; that is untested.
+- **Python 3.10 or newer** ([python.org](https://www.python.org/downloads/), tick "Add python.exe to PATH").
+- For the TODO loop: **Node.js 20+**, **git** and the **Cline CLI** (`npm install -g cline`). The Setup tab can install all three.
+- A graphics card helps a lot: NVIDIA (CUDA build) is tuned and tested; AMD and Intel cards use the Vulkan build; without one,
+  the CPU build runs, slowly.
+
+## Quick start
+
+1. Download the [latest release](https://github.com/emilk143/qwen4-live-dashboard/releases/latest) and unzip it, or
+   `git clone https://github.com/emilk143/qwen4-live-dashboard.git` (cloning makes updates a one-liner).
+2. Double-click **`start-dashboard.bat`**. It opens `http://127.0.0.1:8765` in your browser.
+3. Open the **Setup** tab and press **Check this PC**.
+
+![Setup tab](docs/screenshots/setup.png)
+
+4. Read the **Already installed** list. For each part it says **keep** (current and suitable, it is reused as it is),
+   **replace** (out of date or the wrong build: a new copy is put next to it; your files are never deleted), or **install**.
+5. Check the recommendation, pick another quant if you like, and press **Download**. You see the exact files and sizes
+   before anything starts. Downloads come only from github.com/ggml-org/llama.cpp and huggingface.co/unsloth, are checked
+   against their SHA-256, and resume if interrupted.
+6. Install any missing tools (Node.js, git, Cline) with the buttons under **Tools for the TODO loop**.
+7. Press **Start autotune** (5-15 minutes per profile, with the model server stopped), then **Save launcher + buttons**.
+   This writes `start-qwen4.ps1` and puts one button per profile on the Control tab.
+8. Optional: in **5. Optional extras**, add Qwen vision, ComfyUI, Comfy MCP and the music or video models your PC can run
+   (see below). Press **Save launcher + buttons** again afterwards so the Control tab gets the ComfyUI modes.
+9. On the **Control** tab start the server with one of those buttons, pick a project at the top, and press **Start the loop**.
+
+Already running Qwen 4 in llama.cpp, LM Studio or Ollama? Skip the downloads: set `server.url` (or press **Use this
+server**), and go straight to step 9.
+
+### Try it on the example project
+
+`examples/tiny-notes/TODO.md` is a small Python project with seven items. Copy the folder somewhere, set
+`projects_root` in `config.json` to its parent folder, pick it at the top of the dashboard, and start the loop.
+
+## Optional extras: vision, ComfyUI, music and video
+
+The Setup tab's last section lists these. Each gets a rating for **your** PC: **can run** (next to Qwen), **limited**
+(slowly, or only with Qwen stopped) or **can't run**, with the reason. The rating uses your graphics cards and RAM, and
+after autotune the graphics memory and free RAM it measured while Qwen was running.
+
+| Extra | What it adds | Download | Where it runs |
+|---|---|---|---|
+| **Qwen vision** | Qwen can look at screenshots and pictures of what it built. | 0.9 GB (`mmproj-F16.gguf`, Unsloth) | On the processor in the normal modes (no graphics memory, roughly 5-20 s per screenshot); on the second card in All GPUs mode. |
+| **ComfyUI** | The engine for the models below. Installed with Comfy-Org's `comfy-cli` into `data\comfyui`. An existing ComfyUI is found and reused. | ~7 GB with PyTorch | On the second NVIDIA card of a two-card PC; on a one-card PC it shares the card while Qwen runs in **Light** mode. |
+| **Comfy MCP** | Comfy-Org's official MCP server, so Qwen can generate media during a TODO item. | small | The TODO loop gives these tools to Qwen only for items that ask to generate images, sound, music or video; code items keep a small prompt. |
+| **Music and sound** | ACE-Step 1.5 turbo: songs, loops and sound effects from a description. | 10 GB (Comfy-Org) | Wants about 6 GB of free graphics memory. |
+| **Video** | Wan 2.2 5B: short 720p clips from text or a picture. | 18 GB (Comfy-Org) | Wants about 8 GB of free graphics memory and 16 GB of free RAM; several minutes per clip. |
+
+Graphics memory needs for the ComfyUI models are estimates from the ComfyUI documentation; ComfyUI moves what does
+not fit into RAM, which is slower but works. The **Stop Qwen, start ComfyUI only** button on the Control tab frees
+the whole PC for a heavy job.
+
+How the modes share the hardware:
+
+- **Two or more NVIDIA cards**: Qwen runs on the first card, ComfyUI gets the second. **All GPUs** puts Qwen on every
+  card (fastest) and closes ComfyUI first.
+- **One card**: **Light + ComfyUI** keeps all of Qwen's experts in RAM so it needs only about 5-7 GB of graphics memory
+  and ComfyUI gets the rest. It is roughly half as fast as Normal (measured on a 16 GB card: ~710 read / 34 write
+  tok/s against ~1,260 / 66). Normal and Fast close ComfyUI first.
+
+## How the TODO loop works
+
+Each project is a folder with a `TODO.md`:
+
+```markdown
+# My game
+
+**Notes for the coding agent**
+- Do ONE unchecked item per task, then stop.
+
+## Items
+
+- [ ] Add a pause menu with Resume and Quit (test: pause_test.py)
+- [ ] Save the high score to scores.json
+```
+
+For every unchecked item, the loop (`scripts/run-todo.ps1`):
+
+1. **Plans**: a short Cline task writes `.plan.md` with 2-5 steps, each with a "Done when" check.
+2. **Works**: a fresh Cline task does only that item, following the plan, and ticks it off when it works.
+3. **Checks**: your `loop.check_command` runs (for example your tests). The item only counts if it passes.
+4. **Commits** the change with git, or **undoes** a failed try: changed files go back to the last good commit and new
+   files are moved (never deleted) to `data/rejected/<time>`, with a patch of the try.
+5. **Learns**: after a failed or slow item the model writes a one-line lesson to `data/lessons/lessons.md`, and a retry
+   note for its next try.
+
+A try is also stopped if the same action repeats several times in a row. **Stop after this task** stops the loop
+between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the model a note for its next try.
+
+The loop uses its own Cline settings folder (`data/cline-data`) pointed at your server, so your normal Cline setup in
+VS Code is left alone. Set `loop.cline_data_dir` to `"user"` to use your own Cline settings (and MCP servers) instead.
+
+## Configuration
+
+Everything is in **`config.json`** (created from `config.example.json` on first start; it is never overwritten by updates).
+
+| Key | What it does |
+|---|---|
+| `port` | Dashboard port (default 8765). |
+| `user_name`, `assistant_name` | How the model addresses you in chat, and its name. |
+| `server.url` | Model server, e.g. `http://127.0.0.1:8080` (llama.cpp), `:1234` (LM Studio), `:11434` (Ollama). |
+| `server.model` | Model id to request. Empty = the first one the server lists. |
+| `server.api_key` | Only if your server needs one. |
+| `launchers` | Server start buttons: `[{"id": "fast", "label": "Fast", "command": "C:\\path\\start.bat"}]`. Setup writes these for you. Optional `"comfyui": "start"` or `"stop"` per button. |
+| `vision` | Load Qwen's vision file in the launchers Setup writes. |
+| `comfyui` | `path` (the folder with main.py), `url`, `python` (empty = found automatically), `cuda_device` (which card, nvidia-smi numbering), `extra_args`, `mcp` (give Qwen the ComfyUI tools for media items). Setup fills this in. |
+| `projects_root` | Folder whose sub-folders (with a TODO.md or .git) show up as projects. New projects are made here. |
+| `project` | The project shown at start. |
+| `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
+| `loop.round_timeout_s`, `loop.max_attempts`, `loop.plan`, `loop.learn`, `loop.use_git` | Loop limits and steps. |
+| `loop.cline_path`, `loop.cline_data_dir` | Where Cline is, and which settings it uses (see above). |
+| `media_folders`, `screenshot_folders` | Extra folders whose pictures and sounds show in the dashboard. `{project}` works here too. |
+| `snapshot` | Headless screenshots of pygame projects after code changes (`enabled`, `entry`, `captures`, `keys`). |
+| `lan` | Phone access on your home network with a PIN (set it on the Control tab). Off by default. |
+| `notify` | Windows notifications when an item passes or fails or the loop stops. |
+| `update_check` | Checks GitHub for a new release twice a day. Set `enabled` to false to turn it off. |
+| `data_dir` | Where everything the dashboard writes goes (default `data`). |
+
+### Offline voice (optional)
+
+The Talk tab works with your browser's own speech out of the box. For fully offline voice (faster-whisper for speech
+to text, Piper for text to speech, CPU only, about 500 MB) run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup-voice.ps1
+```
+
+## Updating
+
+Releases follow [semantic versioning](https://semver.org/) and are listed in the [changelog](CHANGELOG.md). When a new
+release is out, the dashboard shows **⬆ vX.Y.Z is out** next to its version. Press **Update now** on the Control tab, or run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File update.ps1
+```
+
+It uses `git pull` in a clone, or downloads the release zip otherwise. Your `config.json` and `data` folder are kept.
+The TODO loop and the model server keep running while the dashboard updates.
+
+## Privacy and safety
+
+- The dashboard listens on `127.0.0.1` only. Phone access is off until you set a PIN and turn it on.
+- It sends nothing about you anywhere. The only requests it makes on its own are the update check (one anonymous
+  request to api.github.com) and the model server you configured. Downloads only start when you press Download.
+- The ComfyUI installer switches comfy-cli's usage tracking off.
+- It never deletes your files: failed tries are moved to `data/rejected`, TODO.md is backed up before every edit, and
+  Setup never removes existing llama.cpp builds or models.
+- The coding agent runs commands in your project folder without asking (that is what makes it hands-off). Use it on
+  projects under git, and keep anything precious out of those folders.
+
+## Troubleshooting
+
+- **"The model server is not answering"**: start it (Control tab buttons, or your own script) and check `server.url`.
+- **Out of graphics memory / the server closes when loading**: run Setup's autotune, or raise `--n-cpu-moe` in your launcher.
+- **Crashes on long prompts with flash attention**: autotune's stability test falls back to `-fa off` automatically; you
+  can also remove `-fa on` from the launcher.
+- **PowerShell says scripts are disabled**: always run the scripts with `powershell -ExecutionPolicy Bypass -File ...`
+  (the dashboard does this for you).
+- **Cline not found**: `npm install -g cline`, or set `loop.cline_path`.
+
+## Project layout
+
+```
+start-dashboard.bat     start the dashboard
+update.ps1              update to the latest release
+setup-voice.ps1         optional offline voice
+setup-comfyui.ps1       optional ComfyUI + Comfy MCP (the Setup tab runs it)
+config.example.json     all settings with defaults (copied to config.json)
+dashboard/              the web server (Python standard library + psutil) and the page
+scripts/                the TODO loop, stop scripts, an example check script
+examples/tiny-notes/    a small project to try the loop on
+data/                   created on first start: logs, lessons, backups, downloads (not in git)
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Qwen 4 itself is released by the Qwen team under its own licence; llama.cpp is MIT.
+ComfyUI is GPL-3.0, Comfy MCP is AGPL-3.0 (or commercial), and the audio and video models have their own licences;
+they are downloaded from their official sources, not shipped here.
+This project is not affiliated with the Qwen team, Alibaba, Unsloth, Cline, Comfy-Org or the llama.cpp project.

@@ -1,0 +1,436 @@
+﻿# Qwen Live TODO loop: hands-off coding with a local model (Qwen 4) through the Cline CLI.
+# Each round starts a brand-new Cline task that does ONLY the next unchecked "- [ ]" item in <project>\TODO.md.
+#
+#   - Planning step: before an item's first try, the model writes .plan.md (2-5 steps, files, "Done when").
+#   - Optional check command (loop.check_command in config.json). A checked item only counts if the check passes.
+#   - Git: a passing item is committed. A failed try is undone: changed files go back to the last good commit
+#     (TODO.md is kept), new files are MOVED to data\rejected\<time> (never deleted), with a patch of the try.
+#   - Fresh retries: a failed try's retry is a new task that gets a short "what went wrong" note.
+#   - A try is stopped when the same action repeats several times in a row.
+#   - Lessons: after a failed or slow item the model writes a lesson to data\lessons\lessons.md.
+#   - Media items (images, sound, music, video): when ComfyUI and Comfy MCP are set up, those items get the ComfyUI
+#     tools; code items run without them so their prompt stays small. ComfyUI must be running for a media item.
+#   - Vision: when the server has a vision projector loaded, Cline is told it may send screenshots.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\run-todo.ps1 -Project "D:\Projects\My Game"
+#   powershell -ExecutionPolicy Bypass -File scripts\run-todo.ps1 -Project "D:\Projects\My Game" -MaxRounds 5
+#
+# Settings come from config.json at the repository root (or -Config). Stop with Ctrl+C, or with
+# "Stop after this task" in the dashboard. Log: <project>\todo-run.log (the dashboard reads it).
+param(
+  [Parameter(Mandatory = $true)][string]$Project,
+  [string]$Config = (Join-Path (Split-Path $PSScriptRoot) 'config.json'),
+  [int]$MaxRounds = 0
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+function Resolve-CfgPath([string]$p) {
+  if (-not $p) { return '' }
+  $p = [Environment]::ExpandEnvironmentVariables($p)
+  if ([IO.Path]::IsPathRooted($p)) { return $p } else { return (Join-Path $root $p) }
+}
+$cfg = if (Test-Path $Config) { Get-Content $Config -Raw -Encoding utf8 | ConvertFrom-Json } else { [pscustomobject]@{} }
+$lc = $cfg.loop
+function Get-Opt($name, $default) { if ($lc -and $null -ne $lc.$name -and "$($lc.$name)" -ne '') { $lc.$name } else { $default } }
+if ($MaxRounds -le 0) { $MaxRounds = [int](Get-Opt 'max_rounds' 100) }
+$RoundTimeout = [int](Get-Opt 'round_timeout_s' 1800)
+$PlanTimeout  = [int](Get-Opt 'plan_timeout_s' 420)
+$MaxAttempts  = [int](Get-Opt 'max_attempts' 2)
+$Learn        = [bool](Get-Opt 'learn' $true)
+$SlowMinutes  = [int](Get-Opt 'slow_minutes' 15)
+$Plan         = [bool](Get-Opt 'plan' $true)
+$UseGit       = [bool](Get-Opt 'use_git' $true)
+$RepeatLimit  = [int](Get-Opt 'repeat_limit' 3)
+$checkCommand = [string](Get-Opt 'check_command' '')
+$RunCheck     = [bool]$checkCommand
+$userName     = if ($cfg.user_name) { $cfg.user_name } else { 'the user' }
+$serverUrl    = if ($cfg.server -and $cfg.server.url) { ($cfg.server.url.TrimEnd('/') -replace '/v1$', '') } else { 'http://127.0.0.1:8080' }
+$apiKey       = if ($cfg.server -and $cfg.server.api_key) { $cfg.server.api_key } else { 'local' }
+
+$data          = Resolve-CfgPath $(if ($cfg.data_dir) { $cfg.data_dir } else { 'data' })
+$lessonsDir    = Join-Path $data 'lessons'
+$lessonsFile   = Join-Path $lessonsDir 'lessons.md'
+$retryNote     = Join-Path $lessonsDir 'retry-note.txt'
+$steerDir      = Join-Path $data 'steer'
+$stopFlag      = Join-Path $data 'stop-after-item.flag'
+$rejectedRoot  = Join-Path $data 'rejected'
+New-Item -ItemType Directory -Force $lessonsDir, $steerDir | Out-Null
+if (-not (Test-Path $lessonsFile)) { Set-Content $lessonsFile "# Lessons`r`n" -Encoding utf8 }
+
+$todo  = Join-Path $Project 'TODO.md'
+$log   = Join-Path $Project 'todo-run.log'
+$planFile = Join-Path $Project '.plan.md'
+# {project} in the check command is replaced by the project folder.
+$checkCmd = $checkCommand.Replace('{project}', $Project).Replace('{root}', $root)
+
+function Add-LogLine([string]$line) {
+  for ($i = 0; $i -lt 5; $i++) {
+    try { [System.IO.File]::AppendAllText($log, $line + "`r`n", [System.Text.Encoding]::UTF8); return } catch { Start-Sleep -Milliseconds 200 }
+  }
+}
+function Write-Log([string]$msg) {
+  $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
+  Write-Host $line -ForegroundColor Yellow
+  Add-LogLine $line
+}
+try { Start-Transcript -Path (Join-Path $Project 'todo-run-console.log') -Append | Out-Null } catch {}
+
+function Test-Url([string]$url) {
+  try { Invoke-WebRequest $url -TimeoutSec 10 -UseBasicParsing | Out-Null; $true } catch { $false }
+}
+function Get-NextItem {
+  foreach ($l in Get-Content $todo -Encoding utf8) {
+    if ($l -match '^\s*- \[ \]\s*(.+)$') { return $Matches[1].Trim() }
+  }
+  return $null
+}
+function Get-ShortText([string]$t, [int]$n = 100) { if ($t.Length -gt $n) { $t.Substring(0, $n) + '...' } else { $t } }
+# Prompts go to cline.cmd as one argument: one line, no double quotes (Windows PowerShell 5.1 mangles them).
+function ConvertTo-PromptText([string]$t) { ($t -replace '"', "'" -replace '[\r\n]+', ' ').Trim() }
+
+# ------------------------------------------------------------------ git
+function Invoke-Git {
+  $ErrorActionPreference = 'Continue'
+  $out = & git -C $Project @args 2>&1 | ForEach-Object { "$_" }
+  $script:gitExit = $LASTEXITCODE
+  $out
+}
+function Initialize-Git {
+  if (-not (Test-Path (Join-Path $Project '.git'))) {
+    Invoke-Git init -q | Out-Null
+    Invoke-Git config user.name 'Qwen TODO loop' | Out-Null
+    Invoke-Git config user.email 'qwen-loop@localhost' | Out-Null
+    Invoke-Git config core.autocrlf false | Out-Null
+    Invoke-Git add -A | Out-Null
+    Invoke-Git commit -q -m 'Baseline before the TODO loop' | Out-Null
+    Write-Log "git: created the repository with a baseline commit"
+  } elseif (@(Invoke-Git status --porcelain).Count -gt 0) {
+    Invoke-Git add -A | Out-Null
+    Invoke-Git commit -q -m 'Snapshot at loop start (changes made outside the loop)' | Out-Null
+    Write-Log 'git: committed changes made outside the loop as a snapshot'
+  }
+}
+function Save-Success([string]$Item) {
+  $changed = @(Invoke-Git status --porcelain | Where-Object { $_ -notmatch '\sTODO\.md$' })
+  if ($changed.Count -eq 0) { Write-Log '  note: only TODO.md changed in this item (no code changes)' }
+  Invoke-Git add -A | Out-Null
+  Invoke-Git commit -q -m ("Done: " + (Get-ShortText $Item 120)) | Out-Null
+  $hash = (Invoke-Git rev-parse --short HEAD | Select-Object -First 1)
+  Write-Log "  git: committed $hash ($($changed.Count) file(s) besides TODO.md)"
+}
+# Undo a failed try. TODO.md is kept (it holds Blocked notes and any edits made by hand).
+# Nothing is deleted: a patch of the try and every new file are moved to _scratch\rejected\<time>.
+function Undo-FailedTry([string]$Label) {
+  $dest = Join-Path $rejectedRoot ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $Label)
+  $changed = @(Invoke-Git diff --name-only HEAD | Where-Object { $_ -and $_ -ne 'TODO.md' })
+  $new = @(Invoke-Git ls-files --others --exclude-standard | Where-Object { $_ })
+  if ($changed.Count -eq 0 -and $new.Count -eq 0) { Write-Log '  git: nothing to undo'; return }
+  New-Item -ItemType Directory -Force $dest | Out-Null
+  if ($changed.Count -gt 0) {
+    $patch = Invoke-Git diff HEAD -- . ':(exclude)TODO.md'
+    [System.IO.File]::WriteAllLines((Join-Path $dest 'failed-try.patch'), [string[]]$patch, [System.Text.Encoding]::UTF8)
+    Invoke-Git checkout HEAD -- @changed | Out-Null
+  }
+  foreach ($f in $new) {
+    $src = Join-Path $Project $f
+    $to = Join-Path $dest $f
+    New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+    Move-Item -LiteralPath $src -Destination $to -Force -ErrorAction SilentlyContinue
+  }
+  Write-Log "  git: undid the failed try ($($changed.Count) changed file(s) restored, $($new.Count) new file(s) moved). Saved in $dest"
+}
+
+# ------------------------------------------------------------------ cline
+# Stops the Cline task this loop started (only this loop's own child processes).
+function Stop-ClineTask {
+  $all = @(Get-CimInstance Win32_Process)
+  $kids = @($all | Where-Object { $_.ParentProcessId -eq $PID -and $_.Name -match '^(cmd|node)\.exe$' })
+  foreach ($p in $kids) { & taskkill /PID $p.ProcessId /T /F 2>$null | Out-Null }
+}
+
+# Runs one Cline task. Streams output to the window and log, stops it if the same action repeats.
+function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$WatchRepeats, [bool]$Media = $false) {
+  $script:taskLines = New-Object System.Collections.Generic.List[string]
+  $script:repeatStopped = $false
+  $lastAction = $null; $same = 0
+  $extra = @()
+  if ($clineDataDir) { $extra = @('--data-dir', $(if ($Media -and $mediaDataDir) { $mediaDataDir } else { $clineDataDir })) }
+  $ErrorActionPreference = 'Continue'
+  & $cline -P openai -m $model -c $Cwd --thinking none --retries 5 -t $Timeout @extra (ConvertTo-PromptText $Prompt) 2>&1 |
+    ForEach-Object {
+      $s = "$_"; Write-Host $s; Add-LogLine $s; $script:taskLines.Add($s)
+      if ($WatchRepeats -and -not $script:repeatStopped) {
+        $plain = $s -replace '\x1b\[[0-9;]*m', ''
+        if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0 }   # an edit in between means it is not stuck
+        elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
+          $action = $plain.Trim()
+          # Cline cuts long arguments off with '...', so different commands can print the same line. Only count those
+          # when they are waits/polls (Start-Sleep), the classic stuck pattern; full lines always count.
+          if ($action.EndsWith('...') -and $action -notmatch 'Start-Sleep|sleep ') { $lastAction = $null; $same = 0; return }
+          if ($action -eq $lastAction) { $same++ } else { $lastAction = $action; $same = 1 }
+          if ($same -ge $RepeatLimit) {
+            $script:repeatStopped = $true
+            Write-Log "  STOPPING this try: the same action ran $RepeatLimit times in a row: $(Get-ShortText $action 120)"
+            Stop-ClineTask
+          }
+        }
+      }
+    }
+  $script:taskExit = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+}
+
+# ------------------------------------------------------------------ learning
+function Invoke-Reflection([string]$Item, $Lines, [bool]$Failed, [double]$Minutes, [string]$Why) {
+  if (-not (Test-Path $lessonsFile)) { Write-Log "  (no lessons file at $lessonsFile; skipping the lesson step)"; return }
+  $blocked = @(Get-Content $todo -Encoding utf8 | Where-Object { $_ -match '^\s*> (Blocked|Loop):' }) | Select-Object -Last 3
+  $tail = @($Lines | Where-Object { $_.Trim() } | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + ' ...' } else { $_ } }) | Select-Object -Last 150
+  $what = if ($Failed) { "FAILED after $Minutes min ($Why)" } else { "finished but was SLOW ($Minutes min)" }
+  $excerpt = @("ITEM: $Item", "OUTCOME: $what", 'NOTES IN TODO.md:') + $blocked + @('', 'LAST LINES OF THE TASK LOG:') + $tail
+  [System.IO.File]::WriteAllLines((Join-Path $lessonsDir 'last-task.txt'), [string[]]$excerpt, [System.Text.Encoding]::UTF8)
+  Copy-Item $lessonsFile (Join-Path $lessonsDir 'lessons.prev.md') -Force
+  $before = (Get-Item $lessonsFile).Length
+  if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
+
+  $rprompt = "Read last-task.txt in this folder. It is the log of a coding task that $what. Work out the main mistake that wasted time or made it fail. " +
+    'Then edit lessons.md in this folder: add ONE new numbered lesson in one or two short sentences saying what went wrong and what to do instead, ' +
+    "general enough to help in other projects, ending with the date ($(Get-Date -Format 'MMM d')). If an existing lesson already covers it, sharpen that lesson instead of adding a new one. " +
+    'Keep at most 40 lessons; merge near-duplicates. Do not remove useful lessons. '
+  if ($Failed) {
+    $rprompt += 'ALSO create retry-note.txt in this folder with at most 5 short lines for the next try at the same item: what was tried, what exactly failed (error or check output), and what to do differently. The next try starts from the last good code, so describe the approach, not the edits. '
+  }
+  $rprompt += 'Edit only lessons.md and retry-note.txt, do not run any commands, then end with a one-line summary.'
+  Write-Log '  learning: asking Qwen to write a lesson from this round...'
+  Invoke-ClineTask -Cwd $lessonsDir -Prompt $rprompt -Timeout 600 -WatchRepeats $false
+
+  $ok = $false
+  if (Test-Path $lessonsFile) {
+    $after = (Get-Item $lessonsFile).Length
+    $ok = ($after -ge [math]::Floor($before * 0.7)) -and ($after -le 12000)
+  }
+  if (-not $ok) {
+    Copy-Item (Join-Path $lessonsDir 'lessons.prev.md') $lessonsFile -Force
+    Write-Log '  learning: the new lessons file looked wrong, kept the previous one'
+  } elseif ($after -eq $before) { Write-Log '  learning: no change to lessons' }
+  else { Write-Log "  learning: lessons updated ($before -> $after bytes)" }
+  if ($Failed) { if (Test-Path $retryNote) { Write-Log '  learning: retry note written' } else { Write-Log '  learning: no retry note was written' } }
+}
+
+# Turn a checked item back to unchecked (when the loop's own check failed) and add a note under it.
+function Undo-Checkmark([string]$Item, [string]$Note) {
+  $lines = [System.Collections.Generic.List[string]](Get-Content $todo -Encoding utf8)
+  $key = $Item.Substring(0, [math]::Min(50, $Item.Length))
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].StartsWith('- [x] ' + $key)) {
+      $lines[$i] = '- [ ] ' + $lines[$i].Substring(6)
+      $lines.Insert($i + 1, "  > Loop: $Note")
+      [System.IO.File]::WriteAllLines($todo, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+      return $true
+    }
+  }
+  return $false
+}
+
+# ------------------------------------------------------------------ start-up checks
+if (-not (Test-Path $todo)) { Write-Log "STOPPED: No TODO.md in $Project"; exit 1 }
+$cline = [string](Get-Opt 'cline_path' '')
+if (-not $cline) {
+  $c = Get-Command cline.cmd, cline -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($c) { $cline = $c.Source } elseif (Test-Path "$env:APPDATA\npm\cline.cmd") { $cline = "$env:APPDATA\npm\cline.cmd" }
+}
+if (-not $cline -or -not (Test-Path $cline)) { Write-Log 'STOPPED: Cline CLI not found. Install it with:  npm install -g cline   (or set loop.cline_path in config.json)'; exit 1 }
+foreach ($d in @("$env:ProgramFiles\nodejs", (Split-Path $cline))) { if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path = "$d;$env:Path" } }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Log 'STOPPED: Node.js (node.exe) was not found. Install Node.js or add it to PATH.'; exit 1 }
+$healthy = (Test-Url "$serverUrl/health") -or (Test-Url "$serverUrl/v1/models")
+if (-not $healthy) { Write-Log "STOPPED: the model server is not answering at $serverUrl. Start it first."; exit 1 }
+
+# Model id: config server.model, else the first model the server lists.
+$model = if ($cfg.server -and $cfg.server.model) { $cfg.server.model } else { '' }
+if (-not $model) {
+  try { $model = @((Invoke-RestMethod "$serverUrl/v1/models" -TimeoutSec 10 -Headers @{ Authorization = "Bearer $apiKey" }).data)[0].id } catch {}
+  if (-not $model) { $model = 'local-model' }
+}
+# Cline settings: by default the loop uses its own Cline settings folder (data\cline-data) pointed at the server
+# above, so your own Cline setup is not touched. loop.cline_data_dir = "user" uses your normal Cline settings.
+$clineDataDir = [string](Get-Opt 'cline_data_dir' '')
+if ($clineDataDir -eq 'user') { $clineDataDir = '' }
+elseif (-not $clineDataDir) { $clineDataDir = Join-Path $data 'cline-data' }
+else { $clineDataDir = Resolve-CfgPath $clineDataDir }
+# What the server can do (llama.cpp /props): context size and vision. Cline is told both.
+$serverCtx = 0; $serverVision = $false
+try { $props = Invoke-RestMethod "$serverUrl/props" -TimeoutSec 10; $serverCtx = [int]$props.default_generation_settings.n_ctx; $serverVision = [bool]$props.modalities.vision } catch {}
+
+# ComfyUI tools for media items: Comfy MCP (Comfy-Org), registered in a second Cline settings folder.
+$cc = $cfg.comfyui
+$comfyUrl = if ($cc -and $cc.url) { $cc.url.TrimEnd('/') } else { 'http://127.0.0.1:8188' }
+$comfyMcp = ''; $comfyBin = ''
+if ($cc -and $cc.path -and ($cc.mcp -ne $false)) {
+  $own = Join-Path $data 'comfy-venv\Scripts'
+  if (Test-Path "$own\comfy-mcp.exe") { $comfyMcp = "$own\comfy-mcp.exe"; $comfyBin = "$own\comfy.exe" }
+  else { $c = Get-Command comfy-mcp -ErrorAction SilentlyContinue; if ($c) { $comfyMcp = $c.Source; $b = Get-Command comfy -ErrorAction SilentlyContinue; if ($b) { $comfyBin = $b.Source } } }
+}
+$mediaDataDir = ''
+
+function Initialize-ClineDir([string]$dir, [bool]$withMcp) {
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $ErrorActionPreference = 'Continue'
+  & $cline auth --data-dir $dir -p openai -b "$serverUrl/v1" -k $apiKey -m $model 2>&1 | Out-Null
+  $ErrorActionPreference = 'Stop'
+  # context window and image support (settings\models.json), so Cline neither cuts the context short nor holds
+  # back screenshots. This is the loop's own settings folder; your own Cline settings are not touched.
+  $sd = Join-Path $dir 'settings'
+  New-Item -ItemType Directory -Force $sd | Out-Null
+  $caps = @('streaming', 'tools'); if ($serverVision) { $caps += 'images' }
+  $ctxw = if ($serverCtx -gt 0) { $serverCtx } else { 65536 }
+  $mj = @{ version = 1; providers = @{ 'openai-compatible' = @{
+        provider = @{ name = 'OpenAI Compatible'; baseUrl = "$serverUrl/v1"; defaultModelId = $model }
+        models = @{ $model = @{ id = $model; name = $model; maxTokens = 8192; contextWindow = $ctxw; maxInputTokens = $ctxw; capabilities = $caps; temperature = 0.7 } } } } }
+  [IO.File]::WriteAllText((Join-Path $sd 'models.json'), ($mj | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+  $servers = @{}
+  if ($withMcp) {
+    $envs = @{ COMFY_LOCAL_URL = $comfyUrl; DO_NOT_TRACK = '1' }
+    if ($comfyBin) { $envs.COMFY_BIN = $comfyBin }
+    $servers.comfy = @{ command = $comfyMcp; args = @(); env = $envs; type = 'stdio'; disabled = $false; autoApprove = @(); timeout = 900 }
+  }
+  [IO.File]::WriteAllText((Join-Path $sd 'cline_mcp_settings.json'), (@{ mcpServers = $servers } | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
+}
+if ($clineDataDir) {
+  Initialize-ClineDir $clineDataDir $false
+  if ($comfyMcp) { $mediaDataDir = "$clineDataDir-media"; Initialize-ClineDir $mediaDataDir $true }
+}
+function Test-MediaItem([string]$t) {
+  # "generate/create/compose ... image|sound|music|video" or ComfyUI by name; using existing files does not count
+  $t -match '(?i)\bcomfy(ui)?\b|\b(generate|create|compose|render)\w*\s+(\S+\s+){0,4}(images?|pictures?|sprites?|textures?|icons?|artwork|sounds?|sound effects?|sfx|songs?|music|soundtracks?|audio|videos?|clips?)\b'
+}
+
+if ($UseGit -and -not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Log 'git not found: running without git.'; $UseGit = $false }
+
+Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
+if ($UseGit) { Initialize-Git }
+$lastItem = $null; $attempts = 0; $round = 0
+try {
+  while ($round -lt $MaxRounds) {
+    # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
+    if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
+    $item = Get-NextItem
+    if (-not $item) { Write-Log 'All TODO items are checked. Done.'; break }
+
+    if ($item -eq $lastItem) { $attempts++ } else { $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force } }
+    if ($attempts -gt $MaxAttempts) {
+      Write-Log "STOPPED: this item still failed after $MaxAttempts attempts: $item"
+      break
+    }
+
+    if (-not ((Test-Url "$serverUrl/health") -or (Test-Url "$serverUrl/v1/models"))) { Write-Log 'STOPPED: the model server stopped responding.'; break }
+
+    $waited = $false
+    while ($true) {
+      try { $busy = @((Invoke-RestMethod "$serverUrl/slots" -TimeoutSec 10) | Where-Object { $_.is_processing }).Count -gt 0 } catch { $busy = $false }   # llama.cpp only
+      if (-not $busy) { break }
+      if (-not $waited) { Write-Log 'The model server is busy with another request (Cline in VS Code?). Waiting until it is free...'; $waited = $true }
+      Start-Sleep -Seconds 20
+    }
+
+    $media = [bool]$mediaDataDir -and (Test-MediaItem $item)
+    if ($media) {
+      try { Invoke-WebRequest "$comfyUrl/system_stats" -TimeoutSec 5 -UseBasicParsing | Out-Null } catch {
+        Write-Log "STOPPED: the next item needs ComfyUI, which is not running at $comfyUrl. Start it on the Control tab, then start the loop again: $(Get-ShortText $item)"
+        break
+      }
+    }
+    $round++
+    Write-Log "Round $round (attempt $attempts): $(Get-ShortText $item)$(if ($media) { '  [ComfyUI tools]' })"
+    $itemText = ConvertTo-PromptText $item
+    $start = Get-Date
+
+    # ---- notes from the user (dashboard Redirect): steer\once.md is used for one round, steer\always.md every round
+    $steerText = ''
+    foreach ($sf in @('always.md', 'once.md')) {
+      $sp = Join-Path $steerDir $sf
+      if (Test-Path $sp) { $t = Get-Content $sp -Raw -Encoding utf8; if ($t -and $t.Trim()) { $steerText += ' ' + $t.Trim() } }
+    }
+    $steerText = ConvertTo-PromptText $steerText
+    if ($steerText) { Write-Log "  steer: following the user's note: $(Get-ShortText $steerText 200)" }
+    $onceFile = Join-Path $steerDir 'once.md'
+    if (Test-Path $onceFile) { $usedDir = Join-Path $steerDir 'used'; New-Item -ItemType Directory -Force $usedDir | Out-Null; Move-Item $onceFile (Join-Path $usedDir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-once.md')) -Force }
+
+    # ---- planning step (first try only)
+    if ($Plan -and $attempts -eq 1) {
+      if (Test-Path $planFile) { Remove-Item $planFile -Force }
+      $pprompt = "PLANNING ONLY. Open TODO.md in this folder; the first unchecked item is: $itemText ### " +
+        'Read only the files you need to understand it. Then write the file .plan.md in this folder: 2 to 5 numbered steps. ' +
+        "Each step names the file(s) to change and what to change, and ends with 'Done when:' plus one concrete check (a command and the output that proves it). " +
+        $(if ($RunCheck) { "The last step is always: run the project check ($checkCmd) and it passes. " } else { 'The last step is always a concrete test that shows the item works. ' }) +
+        'Do NOT change any other file, do not run tests, do not edit TODO.md. End with a one-line summary.'
+      if ($steerText) { $pprompt += " NOTE FROM THE USER (plan around it): $steerText" }
+      Write-Log '  planning...'
+      Invoke-ClineTask -Cwd $Project -Prompt $pprompt -Timeout $PlanTimeout -WatchRepeats $true
+      if (Test-Path $planFile) { Write-Log "  plan written ($((Get-Content $planFile).Count) lines)" } else { Write-Log '  no plan was written; continuing without one' }
+      if ($UseGit) {
+        $stray = @(Invoke-Git status --porcelain | Where-Object { $_ })
+        if ($stray.Count -gt 0) { Write-Log '  planning changed files it should not have; undoing that'; Undo-FailedTry 'planning' }
+      }
+    }
+
+    # ---- the work
+    $prompt = "Open TODO.md in this folder. Read the notes at the top, then do ONLY the first unchecked '- [ ]' item, which is: $itemText ### "
+    if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
+    if (Test-Path $planFile) { $prompt += 'A step plan for it is in .plan.md in this folder: follow it, step by step, and check each Done when line. ' }
+    if ($attempts -gt 1 -and (Test-Path $retryNote)) {
+      $note = ConvertTo-PromptText ((Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ')
+      $prompt += "A PREVIOUS TRY AT THIS ITEM FAILED and its changes were undone, so you start from the last good code. What went wrong: $note ### Use a different approach. "
+    }
+    $prompt += 'Keep changes small and edit only the files it needs. ' +
+      $(if ($RunCheck) { "Check your work with this command (it never hangs): $checkCmd . Never wait in Start-Sleep loops. " } else { 'Test your change with a quick command that cannot hang. Never wait in Start-Sleep loops. ' }) +
+      'Never delete or fully rewrite an existing source file: change it with small targeted edits. ' +
+      'Keep tool output short (pipe commands through Select-Object -First 40) and never read .pyc, binary or large generated files. ' +
+      "When the item works$(if ($RunCheck) { ' and the check passes' }), change its '- [ ]' to '- [x]' in TODO.md, then end the task right away with a one-line summary. Do not start the next item. " +
+      "If you cannot finish it, leave it unchecked and add one short line under it starting with '  > Blocked:' saying why."
+
+    if ($media) { $prompt += ' ### You have ComfyUI tools (the comfy MCP server): call server_info first, start from a template (search_templates, fetch_template) and save results into this project with fetch_outputs. Media generation can take minutes: submit, then wait on the job.' }
+    if ($serverVision) { $prompt += ' You can look at images and screenshots you save in this folder to check visual results.' }
+    Invoke-ClineTask -Cwd $Project -Prompt $prompt -Timeout $RoundTimeout -WatchRepeats $true -Media $media
+    $workLines = $script:taskLines
+    $mins = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
+
+    # ---- verdict
+    $checked = (Get-NextItem) -ne $item
+    $why = ''
+    if ($script:repeatStopped) { $why = "stopped: the same action repeated $RepeatLimit times" }
+    elseif (-not $checked) { $why = "still unchecked (exit code $($script:taskExit))" }
+    $passed = $checked -and -not $script:repeatStopped
+    if ($passed -and $RunCheck) {
+      $ErrorActionPreference = 'Continue'
+      Push-Location $Project
+      $checkOut = @(& cmd /c $checkCmd 2>&1 | ForEach-Object { "$_" })
+      Pop-Location
+      $checkCode = $LASTEXITCODE
+      $ErrorActionPreference = 'Stop'
+      $checkOut | ForEach-Object { Add-LogLine "  check: $_" }
+      if ($checkCode -ne 0) {
+        $passed = $false
+        $firstFail = ($checkOut | Where-Object { $_ -match 'FAIL|Error|error' } | Select-Object -First 1)
+        if (-not $firstFail) { $firstFail = "exit code $checkCode" }
+        $why = "checked off, but the check failed: $firstFail"
+        if (Undo-Checkmark $item "the check failed after this try: $firstFail") { Write-Log '  unchecked the item again because the check failed' }
+        $workLines.AddRange([string[]]($checkOut | Select-Object -Last 20))
+      }
+    }
+
+    if ($passed) {
+      Write-Log "  done in $mins min"
+      if ($UseGit) { Save-Success $item }
+      if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
+      if ($Learn -and $mins -ge $SlowMinutes) { Invoke-Reflection -Item $item -Lines $workLines -Failed $false -Minutes $mins -Why '' }
+    } else {
+      Write-Log "  FAILED after $mins min: $why"
+      if ($Learn) { Invoke-Reflection -Item $item -Lines $workLines -Failed $true -Minutes $mins -Why $why }
+      if ($UseGit) { Undo-FailedTry ("try$attempts") }
+    }
+  }
+  if ($round -ge $MaxRounds) { Write-Log "Stopped after the -MaxRounds limit of $MaxRounds." }
+}
+finally {
+  Write-Log "=== Run ended after $round round(s) ==="
+}
