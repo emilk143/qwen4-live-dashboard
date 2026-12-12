@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.2.0] - unreleased
+## [1.2.0] - 2026-12-12
 
 - The loop keeps going on its own: items that need you ("Needs you" notes, or ComfyUI not running) and items that kept
   failing are parked, and the loop carries on with the rest. At the end it lists what needs you.
