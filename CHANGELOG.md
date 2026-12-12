@@ -4,8 +4,12 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.4.0] - unreleased
+## [1.4.0] - 2026-12-12
 
+- TODO status boxes: green ✓ done, a blue spinning box on a highlighted row for the item being worked on now, red ✕ not
+  done yet, amber ! needs you, orange ⏭ skipped. Click a box to mark an item done or not done. A key above the TODO
+  list and the Talk tab's list shows the counts and the percent complete. Finished items are shown by default, and
+  Talk lists them in a fold-out.
 - Optional GitHub card on the Control tab: connect an account through Git Credential Manager (sign-in in the browser,
   the token stays in Windows Credential Manager), link a project to one of your repositories or create a new private
   one, clone a repository as a new project, and push passing work to its own branch or a pull request, by hand or

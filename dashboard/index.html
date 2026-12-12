@@ -111,10 +111,27 @@ button:disabled{opacity:.5;cursor:default}
 .stage{position:relative;background:#000;border-radius:10px;overflow:hidden;width:100%;aspect-ratio:3/2;max-height:78vh;margin:0 auto}
 .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);text-align:center;padding:20px}
+.sbox{flex:0 0 22px;width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;line-height:1;border:2px solid;box-sizing:border-box;margin-top:1px;user-select:none}
+.talkTodo li span.sbox,.todoed li span.sbox{flex:0 0 22px;min-width:22px}
+.sbox.done{background:#1f9d55;border-color:#2fd07a;color:#fff}
+.sbox.pending{background:rgba(229,72,77,.12);border-color:#e5484d;color:#ff6b70}
+.sbox.working{border-color:#5ee7ff;color:#5ee7ff;background:rgba(94,231,255,.12);animation:workPulse 1.4s ease-in-out infinite}
+.sbox.working::after{content:"";width:10px;height:10px;border:2px solid #5ee7ff;border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+.sbox.needs{background:rgba(255,190,60,.15);border-color:#ffbe3c;color:#ffbe3c}
+.sbox.skipped{background:rgba(255,140,60,.12);border-color:#ff8c3c;color:#ff8c3c}
+.sbox[data-act=toggle]{cursor:pointer}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes workPulse{50%{box-shadow:0 0 0 4px rgba(94,231,255,.18)}}
+li.st-working{background:#14283a !important;border-left:3px solid #5ee7ff !important}
+li.st-done .tx,li.st-done>span{color:var(--mut)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;margin:4px 0 8px}
+.legend span{display:inline-flex;gap:5px;align-items:center}.legend .sbox{flex-basis:18px;width:18px;height:18px;font-size:11px}
+.legend button.on{outline:2px solid var(--acc)}
+.talkDone summary{cursor:pointer;font-size:12px;color:var(--mut);padding:6px 4px}
 .todoed{list-style:none;margin:0;padding:0;max-height:620px;overflow:auto}
 .todoed li{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-bottom:1px solid var(--line)}
 .todoed li.cur{background:#1e2c45;border-left:3px solid var(--acc)}
-.todoed li.done .tx{color:var(--mut);text-decoration:line-through}
+.todoed li.done .tx{color:var(--mut)}
 .todoed .tx{flex:1;min-width:0;cursor:text;font-size:13px}
 .todoed .tx[contenteditable=true]{outline:1px solid var(--acc);background:#0c0e12;padding:2px 4px;border-radius:4px}
 .todoed .sec{font-size:11px;color:var(--acc);text-transform:uppercase;padding:10px 8px 4px;border:none;letter-spacing:.5px}
@@ -434,12 +451,13 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 
 <section class="view ctl" id="v-todo" style="grid-template-columns:1fr">
   <div class="card">
-    <h2>TODO list <span class="small" id="todoHint"></span><span class="spacer"></span><label class="small"><input type="checkbox" id="hideDone" checked> hide finished items</label><button id="todoUndo" title="Put TODO.md back the way it was before your last change here">↶ Undo last change</button><button id="todoReload">Reload</button></h2>
+    <h2>TODO list <span class="small" id="todoHint"></span><span class="spacer"></span><label class="small"><input type="checkbox" id="hideDone"> hide finished items</label><button id="todoUndo" title="Put TODO.md back the way it was before your last change here">↶ Undo last change</button><button id="todoReload">Reload</button></h2>
     <div class="btns" style="margin-top:0"><button class="primary restartBtn">↻ Restart Qwen on the TODO list</button>
       <label class="small"><input type="checkbox" class="clearBlocked"> give failed items a fresh start (clear old "Blocked" notes)</label>
       <span class="small">Or press ▶ on any item to make Qwen start there.</span></div>
     <div class="btns" style="margin-top:0"><input type="text" id="newItem" placeholder="New item: describe one small, testable change…"><button class="primary" id="addItem">Add to the end</button>
       <label class="small" title="Before a new item is added, suggest how to break it into Qwen-sized tasks"><input type="checkbox" id="checkItems" checked> check new items first</label></div>
+    <div class="legend" id="todoLegend"></div>
     <ul class="todoed" id="todoList"></ul>
     <div class="small" style="margin-top:8px">Click an item's text to edit it (Enter saves, Esc cancels). A backup of TODO.md is saved before every change, in data\todo-backups. While the loop runs, the item it is working on is locked.</div>
   </div>
@@ -531,6 +549,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
       <button class="restartBtn" title="Stop the current try (undone safely) and start again from the first unfinished item">↻ Restart Qwen on the TODO list</button>
       <button id="talkRestartAI" title="Restart Qwen's AI server itself (waits for the current task to finish first)">⏻ Restart Qwen himself</button>
       <button id="talkUndo" title="Put the TODO list back the way it was before the last change">↶ Undo</button></h2>
+    <div class="legend" id="talkLegend"></div>
     <ul class="talkTodo" id="talkTodo"></ul>
     <div class="small" style="margin-top:6px">✕ deletes an item (asks first; ↶ Undo brings it back). ▶ makes Qwen start on that item. The full editor is on the TODO list tab.</div>
   </div>
@@ -1185,23 +1204,54 @@ document.querySelectorAll('.clearBlocked').forEach(c => c.onchange = () => docum
 
 // ---------------------------------------------------------------- TODO editor
 let TODO = null;
+// ---- Item status: done (green ✓), working now (blue, animated), needs you (🙋), skipped (⏭), not done yet (red ✕)
+function workingIdx(items) {
+  const loopHere = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
+  if (!loopHere) return -1;
+  const R = S.current, key = R && R.result === 'running' && R.item ? R.item.replace(/\.\.\.$/, '').slice(0, 60) : '';
+  if (key) { const k = items.findIndex(i => !i.done && i.text.startsWith(key)); if (k >= 0) return k; }
+  return items.findIndex(i => !i.done && !(i.notes || []).some(n => /^>\s*(Needs you|Blocked)/i.test(n)));
+}
+function itemStatus(it, k, wk) {
+  if (it.done) return 'done';
+  if (k === wk) return 'working';
+  const ns = it.notes || [];
+  if (ns.some(n => /^>\s*Needs you/i.test(n))) return 'needs';
+  if (ns.some(n => /^>\s*Blocked/i.test(n))) return 'skipped';
+  return 'pending';
+}
+const ST_LABEL = {done: 'Done', working: 'Qwen is working on this now', needs: 'Qwen needs you to look at this', skipped: 'Skipped after failed tries', pending: 'Not done yet'};
+const ST_ICON = {done: '✓', working: '', needs: '!', skipped: '⏭', pending: '✕'};
+const sbox = (st, extra = '') => `<span class="sbox ${st}" title="${ST_LABEL[st]}" ${extra}>${ST_ICON[st]}</span>`;
+function legendHtml(items, wk) {
+  const c = {done: 0, working: 0, needs: 0, skipped: 0, pending: 0};
+  items.forEach((it, k) => c[itemStatus(it, k, wk)]++);
+  return [['done', 'done'], ['working', 'working now'], ['pending', 'not done yet'], ['needs', 'needs you'], ['skipped', 'skipped']]
+    .filter(([k]) => c[k] || k === 'done' || k === 'pending').map(([k, l]) => `<span>${sbox(k)} ${c[k]} ${l}</span>`).join('') +
+    `<span class="small">${items.length ? Math.round(100 * c.done / items.length) : 0}% complete</span>`;
+}
 async function loadTodo() {
   TODO = await get('/api/todo');
   const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
-  const curIdx = TODO.items.findIndex(i => !i.done);
+  const curIdx = TODO.items.findIndex(i => !i.done), wk = workingIdx(TODO.items);
+  $('#todoLegend').innerHTML = legendHtml(TODO.items, wk);
   $('#todoHint').textContent = `${TODO.items.filter(i => i.done).length} done · ${TODO.items.filter(i => !i.done).length} to do` + (running ? ' · loop running: current item locked' : '');
   let sec = null, html = '';
   TODO.items.forEach((it, k) => {
     if (it.done && $('#hideDone').checked) return;
     if (it.section !== sec) { sec = it.section; if (sec) html += `<li class="sec">${esc(sec)}</li>`; }
     const locked = running && k === curIdx;
-    html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''}" data-i="${k}">
-      <input type="checkbox" ${it.done ? 'checked' : ''} ${locked ? 'disabled' : ''} data-act="toggle" title="Tick = done (asks first)">
+    const st = itemStatus(it, k, wk);
+    html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''} st-${st}" data-i="${k}">
+      ${sbox(st, locked ? '' : 'data-act="toggle"').replace('title="' + ST_LABEL[st] + '"', 'title="' + ST_LABEL[st] + (locked ? '' : ' · click to mark ' + (it.done ? 'NOT done' : 'done')) + '"')}
       <span class="tx" data-act="edit" data-locked="${locked}">${esc(it.text)}${it.notes.map(n => needsHtml(n) || `<span class="nt">${esc(n)}</span>`).join('')}</span>
       <button data-act="up" ${locked ? 'disabled' : ''} title="Move up">↑</button><button data-act="down" ${locked ? 'disabled' : ''} title="Move down">↓</button>
       ${it.done ? '' : '<button data-act="split" title="Split this job into smaller ones">✂</button><button data-act="here" title="Restart Qwen on this item now">▶</button>'}<button data-act="ins" title="Insert a new item below this one">+</button><button data-act="delete" ${locked ? 'disabled' : ''} title="Delete">✕</button></li>`;
   });
+  const keepScroll = $('#todoList').scrollTop, first = !$('#todoList').dataset.seen;
   $('#todoList').innerHTML = html || '<li>No items yet. Add the first one above.</li>';
+  const w = $('#todoList .st-working') || $('#todoList li.cur');
+  if (first && w) { $('#todoList').dataset.seen = 1; w.scrollIntoView({block: 'center'}); } else $('#todoList').scrollTop = keepScroll;
 }
 const curIdxOf = () => TODO.items.findIndex(i => !i.done);
 // Suggests how to split a job: numbered parts, then "Also/Then/Next..." sentences, then every sentence, then ";" / "and also".
@@ -1713,11 +1763,17 @@ async function loadTalkTodo() {
   let T; try { T = await get('/api/todo'); } catch (e) { return; }
   TODO = T;
   const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
-  const open = T.items.map((it, k) => ({...it, k})).filter(it => !it.done), cur = open.length ? open[0].k : -1;
+  const wk = workingIdx(T.items);
+  const open = T.items.map((it, k) => ({...it, k})).filter(it => !it.done), cur = wk >= 0 ? wk : (open.length ? open[0].k : -1);
+  const done = T.items.map((it, k) => ({...it, k})).filter(it => it.done);
+  $('#talkLegend').innerHTML = legendHtml(T.items, wk);
   $('#talkTodoHint').textContent = `${T.items.length - open.length} done · ${open.length} to do` + (running ? ' · loop running' : ' · loop stopped');
-  $('#talkTodo').innerHTML = open.length ? open.map((it, n) => `<li class="${it.k === cur ? 'cur' : ''}" data-i="${it.k}"><b>${n + 1}.</b><span>${esc(it.text)}</span>
+  const wasOpen = $('#talkTodo .talkDone') && $('#talkTodo .talkDone').open;
+  $('#talkTodo').innerHTML = (open.length ? open.map((it, n) => `<li class="${it.k === cur ? 'cur' : ''} st-${itemStatus(it, it.k, wk)}" data-i="${it.k}">${sbox(itemStatus(it, it.k, wk))}<span>${esc(it.text)}</span>
     <button data-t="here" title="Make Qwen start on this item">▶</button><button data-t="del" ${running && it.k === cur ? 'disabled title="Qwen is working on this one. Stop or restart first."' : 'title="Delete this item"'}>✕</button></li>`).join('')
-    : '<li><span>Nothing left to do. Add a task above ("add a task: …").</span></li>';
+    : '<li><span>Nothing left to do. Add a task above ("add a task: …").</span></li>') +
+    (done.length ? `<li style="display:block;border:none;padding:0"><details class="talkDone" ${wasOpen ? 'open' : ''}><summary>Show the ${done.length} finished item${done.length > 1 ? 's' : ''} (newest last)</summary><ul class="talkTodo">` +
+      done.slice(-40).map(it => `<li class="st-done">${sbox('done')}<span>${esc(it.text)}</span></li>`).join('') + (done.length > 40 ? `<li><span class="small">…and ${done.length - 40} earlier ones (all are in the TODO list tab)</span></li>` : '') + '</ul></details></li>' : '');
   $('#talkStart').disabled = $('#talkStart2').disabled = !!(SYS && SYS.loop) || !open.length;
 }
 async function deleteItem(i) {
