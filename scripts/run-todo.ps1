@@ -158,9 +158,12 @@ function Write-CodeMap {
   [System.IO.File]::WriteAllLines($map, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
   if ($UseGit) {
     $ex = Join-Path $Project '.git\info\exclude'
-    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md') {
+    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md', '.plan.md') {
       if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch $n -Quiet))) { Add-Content $ex $n }
     }
+    # The helper files must not be tracked either (a project may have committed one by hand).
+    $tracked = @(Invoke-Git ls-files -- .codemap.md .split.md .goal-review.md .plan.md | Where-Object { $_ })
+    if ($tracked.Count -gt 0) { Invoke-Git rm -q --cached -- @tracked | Out-Null; Invoke-Git commit -q -m 'Loop: stop tracking its own helper files' | Out-Null }
   }
 }
 # How many times an item has already been broken down: "... (split)" = 1, "... (split 2)" = 2.
@@ -310,6 +313,8 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
           # when they are waits/polls (Start-Sleep), the classic stuck pattern; full lines always count.
           # Cycle guard: the same line seen again and again since the last edit (even with other commands in between)
           # means it is going round in circles. Cut-off '...' lines can hide different commands, so they need more repeats.
+          # Cut-off read/search/list lines look the same even when they read different parts of a file: not counted.
+          if ($action.EndsWith('...') -and $action -match '^\[(read_files|search_files|list_files|list_code_definition_names|fetch|browser)') { return }
           $seen[$action] = 1 + [int]$seen[$action]
           $cycleLimit = if ($action.EndsWith('...')) { 5 } else { 4 }
           if ($seen[$action] -ge $cycleLimit) {

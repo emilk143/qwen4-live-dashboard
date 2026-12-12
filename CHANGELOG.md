@@ -4,6 +4,12 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.6.2] - 2026-12-12
+
+- The loop's helper files (.codemap.md, .split.md, .goal-review.md, .plan.md) are all kept out of git, and any that a
+  project had committed are untracked once.
+- The cycle guard no longer counts cut-off read, search and list lines (reading a long file in chunks is not looping).
+
 ## [1.6.1] - 2026-12-12
 
 - Goal ideas: five starter templates (RPG, racing, platformer, web app, tool) and "Suggest from this project", where the
