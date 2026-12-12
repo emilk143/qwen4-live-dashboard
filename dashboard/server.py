@@ -678,6 +678,16 @@ def goal_status(p):
     return st
 
 
+def engines_view():
+    t = port.tools(CFG)
+    out = {}
+    for e in port.ENGINES:
+        out[e] = {"path": t[e]["path"], "set": bool(CFG.get(e + "_exe")), "need": t[e]["need"],
+                  "version": port.version(e, t[e]["path"])}
+    out["file"] = port.engines_file(CFG)
+    return out
+
+
 def goal_view(p):
     """Goal mode as the loop reports it, plus how many GOAL.md checks are ticked (before the first review result)."""
     g = dict(p.goal) if p.goal else None
@@ -1071,6 +1081,8 @@ class H(BaseHTTPRequestHandler):
                                        "user": (CFG.get("user_name") or "").strip()})
             if u.path == "/api/play":
                 return self.send(200, play.options(p.path, CFG))
+            if u.path == "/api/engines":
+                return self.send(200, engines_view())
             if u.path.startswith("/play/"):
                 parts = urllib.parse.unquote(u.path[6:]).split("/", 1)
                 path = play.resolve(p.path, parts[0], parts[1] if len(parts) > 1 else "")
@@ -1433,6 +1445,33 @@ class H(BaseHTTPRequestHandler):
                 control._cache.clear()
                 p.cache.clear()
             return self.send(200, {"ok": True, "msg": out})
+        if u.path == "/api/engines":
+            eng = body.get("engine")
+            if eng not in port.ENGINES:
+                return self.send(200, {"ok": False, "msg": "Unknown engine."})
+            key = eng + "_exe"
+            if body.get("action") == "browse":
+                if not extras.is_local(self):
+                    return self.send(200, {"ok": False, "msg": "Browsing only works on the PC itself. Paste the path instead."})
+                path = port.browse(eng)
+                if not path:
+                    return self.send(200, {"ok": False, "msg": "No file was picked."})
+            elif body.get("action") == "clear":
+                path = None
+            else:
+                path = (body.get("path") or "").strip().strip('"')
+                if not (path.lower().endswith(".exe") and os.path.isfile(path)):
+                    return self.send(200, {"ok": False, "msg": "That isn't an .exe file on this PC."})
+            if path:
+                CFG[key] = path
+            else:
+                CFG.pop(key, None)
+                settings.RAW.pop(key, None)
+            settings.save((key,))
+            port.write_engines(CFG)
+            v = engines_view()
+            return self.send(200, dict(v, ok=True, msg="%s: %s" % ("Godot" if eng == "godot" else "Unity",
+                                                                   (v[eng]["version"] or "saved") if v[eng]["path"] else "back to auto-detect")))
         if u.path == "/api/play" and body.get("id"):
             if body["id"] == "pygbag":
                 ok, msg = play.build_web(p.path, control.note, bool(body.get("wip")))
@@ -1555,6 +1594,10 @@ def main():
     os.makedirs(SNAP_ROOT, exist_ok=True)
     threading.Thread(target=log_watcher, daemon=True).start()
     threading.Thread(target=snapshot_watcher, daemon=True).start()
+    try:
+        port.write_engines(CFG)   # so Qwen's tests find the same Godot / Unity editors
+    except Exception:  # noqa: BLE001
+        pass
     threading.Thread(target=progress_watcher, daemon=True).start()
     control.GET_PROJECT = proj
     threading.Thread(target=control.watcher, args=(proj, append_log), daemon=True).start()

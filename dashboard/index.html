@@ -522,6 +522,10 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <h2>Play what Qwen is making <span class="small" id="playProj"></span><span class="spacer"></span><button id="playReload">Refresh</button></h2>
     <div class="playopts" id="playOpts"><div class="empty">Looking for ways to play…</div></div>
     <div class="small" id="playBuild" style="margin-top:8px"></div>
+    <details id="engBox" style="margin-top:10px"><summary><b>🎮 Game engines</b> <span class="small" id="engSum"></span></summary>
+      <div class="small" style="margin:6px 0">Point the dashboard at your Godot and Unity editors. The Play tab opens Godot and Unity projects with them, and Qwen's tests use the same ones (saved in <span id="engFile"></span>).</div>
+      <div id="engRows"></div>
+    </details>
   </div>
   <div class="card">
     <h2><span id="playTitle">Player</span><span class="spacer"></span>
@@ -1421,6 +1425,7 @@ let PLAY = null, PLAYING = null;
 const when = t => t ? new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
 async function loadPlay() {
   try { PLAY = await get('/api/play'); } catch (e) { return; }
+  if (!loadPlay.eng) { loadPlay.eng = 1; loadEngines(); }
   $('#playProj').textContent = S ? '· ' + S.name : '';
   const B = PLAY.build || {};
   const o = PLAY.options;
@@ -1440,6 +1445,26 @@ async function loadPlay() {
   $('#navPlay').textContent = PLAYING ? 'Play ●' : 'Play';
   if (B.state === 'building') setTimeout(() => { if (VIEW === 'play') loadPlay(); }, 3000);
 }
+async function loadEngines() {
+  let E; try { E = await get('/api/engines'); } catch (e) { return; }
+  $('#engFile').textContent = E.file || 'config.json';
+  $('#engSum').textContent = ['godot', 'unity'].map(k => `${k === 'godot' ? 'Godot' : 'Unity'} ${E[k].path ? '✓ ' + (E[k].version || '') : '✕ not found'}`).join(' · ');
+  $('#engRows').innerHTML = ['godot', 'unity'].map(k => {
+    const x = E[k], N = k === 'godot' ? 'Godot' : 'Unity';
+    return `<div class="playopt"><b>${N}</b> ${x.path ? `<span class="small" style="color:#2fd07a">✓ ${esc(x.version || 'found')} ${x.set ? '(your choice)' : '(found by itself)'}</span>` : '<span class="small" style="color:#ff7b72">✕ not found</span>'}
+      <div class="small" style="word-break:break-all">${x.path ? esc(x.path) : esc(x.need || '')}</div>
+      <div class="btns"><input type="text" data-engpath="${k}" placeholder="${k === 'godot' ? 'C:\\Godot\\Godot_v4.x-stable_win64.exe' : 'C:\\Program Files\\Unity\\Hub\\Editor\\<version>\\Editor\\Unity.exe'}" style="flex:1">
+      <button data-engsave="${k}">Save path</button><button data-engbrowse="${k}" title="Opens a file picker on this PC">📂 Browse…</button>${x.set ? `<button data-engclear="${k}" title="Forget your choice and find it by itself">Auto-detect</button>` : ''}</div></div>`;
+  }).join('');
+}
+$('#engRows').addEventListener('click', async e => {
+  const d = e.target.dataset, k = d.engsave || d.engbrowse || d.engclear; if (!k) return;
+  let body = {engine: k};
+  if (d.engsave) body.path = $(`[data-engpath="${k}"]`).value;
+  else if (d.engbrowse) { body.action = 'browse'; toast('A file picker opened on this PC (it may be behind this window).', 6000); }
+  else body.action = 'clear';
+  const r = await post('/api/engines', body); toast(r.msg, 7000); loadEngines(); loadPlay();
+});
 function startPlay(src, title) {
   $('#stage').innerHTML = `<iframe src="${esc(src)}" allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write" allowfullscreen></iframe>`;
   PLAYING = {src, title}; $('#playTitle').textContent = '🎮 ' + title;

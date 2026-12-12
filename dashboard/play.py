@@ -121,8 +121,13 @@ def pygbag_args(project):
 
 
 def godot_exe(cfg):
-    exe = cfg.get("godot_exe") or shutil.which("godot") or shutil.which("godot4")
-    return exe if exe and os.path.exists(exe) else None
+    import port
+    return port.godot_exe(cfg)
+
+
+def unity_exe(cfg):
+    import port
+    return port.unity_exe(cfg)
 
 
 def options(project, cfg):
@@ -187,7 +192,11 @@ def options(project, cfg):
     if os.path.isfile(os.path.join(project, "project.godot")):
         gx = godot_exe(cfg)
         out.append({"id": "godot", "kind": "godot", "label": "Play the Godot project", "ok": bool(gx),
-                    "note": "Opens in Godot." if gx else "Godot is not installed or not found (set godot_exe in config.json)."})
+                    "note": "Runs the game with Godot." if gx else "Godot was not found. Set it under Game engines below."})
+    if os.path.isfile(os.path.join(project, "ProjectSettings", "ProjectVersion.txt")) and os.path.isdir(os.path.join(project, "Assets")):
+        ux = unity_exe(cfg)
+        out.append({"id": "unity", "kind": "unity", "label": "Open the Unity project", "ok": bool(ux),
+                    "note": "Opens it in the Unity editor; press Play there." if ux else "Unity was not found. Set it under Game engines below."})
     for d in ("dist", "build", "bin", ""):
         try:
             exes = [f for f in os.listdir(os.path.join(project, d)) if f.lower().endswith(".exe")]
@@ -332,6 +341,11 @@ def launch(project, opt, cfg):
         if not gx:
             return False, "Godot was not found."
         subprocess.Popen([gx, "--path", project], creationflags=NEW_CONSOLE)
+    elif kind == "unity":
+        ux = unity_exe(cfg)
+        if not ux:
+            return False, "Unity was not found."
+        subprocess.Popen([ux, "-projectPath", project], creationflags=NEW_CONSOLE)
     else:
         return False, "That one plays inside the dashboard."
     return True, "started"

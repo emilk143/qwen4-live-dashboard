@@ -15,6 +15,10 @@ Update with `update.ps1` (or the Update button on the Control tab).
   plays the same (goal mode on), PORT_SOURCE.md and a .gitignore. A confirm dialog shows the whole plan first, and
   says if the editor is not installed. Editors are found on the PATH, in standard install folders, or via
   `godot_exe` / `unity_exe` in config.json. Nothing runs until you pick the new project and start the loop.
+- Game engines box on the Play tab: shows the Godot and Unity editors found (with version), lets you paste a path or
+  Browse for it (Browse only on the PC itself), or go back to auto-detect. The paths go into config.json and
+  <projects folder>/_tools/engines.json, which port projects' tests read. Unity projects get an "Open the Unity
+  project" option on Play.
  - 2026-12-12
 
 - Tidier new tasks: command words like "add a task:" or "todo:" are removed, a "Check:" line or a wrapped sentence

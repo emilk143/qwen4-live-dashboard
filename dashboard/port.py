@@ -42,13 +42,65 @@ def tools(cfg):
     return {
         "godot": {"ok": bool(g), "path": g,
                   "need": None if g else "Godot 4 is not installed. It's a free, small download (one .exe, no sign-in) from godotengine.org. "
-                                         "Put it on your PATH or set godot_exe in config.json. Qwen can still write the project without it, "
+                                         "Then point the Play tab's Game engines box at it. Qwen can still write the project without it, "
                                          "but can't run its test until it's there."},
         "unity": {"ok": bool(u), "path": u,
                   "version": os.path.basename(os.path.dirname(os.path.dirname(u))) if u else None,
                   "need": None if u else "The Unity editor is not installed. It needs Unity Hub and a Unity account sign-in, which only you can do. "
-                                         "Qwen can still write the C# code without it, but can't compile or test it (or set unity_exe in config.json)."},
+                                         "Qwen can still write the C# code without it, but can't compile or test it. Then point the Play tab's Game engines box at it."},
     }
+
+
+def version(engine, exe):
+    """Godot: 'godot --version' (fast). Unity: the editor folder name (starting Unity just to ask takes a minute)."""
+    if not exe or not os.path.isfile(exe):
+        return None
+    if engine == "unity":
+        v = os.path.basename(os.path.dirname(os.path.dirname(exe)))
+        return v if re.match(r"^\d", v) else "found"
+    import subprocess
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, timeout=20, creationflags=0x08000000 if os.name == "nt" else 0)
+        return (r.stdout or r.stderr).decode("utf-8", "replace").strip().splitlines()[0][:60] or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def engines_file(cfg):
+    """<projects folder>/_tools/engines.json: next to the projects (port projects find it at ..\\_tools), never in this repo."""
+    root = (cfg or {}).get("projects_root") or (os.path.dirname(os.path.normpath(cfg["project"])) if (cfg or {}).get("project") else "")
+    return os.path.join(root, "_tools", "engines.json") if root else None
+
+
+def write_engines(cfg):
+    """Writes <projects>/_tools/engines.json so the model's tests (smoke_test.py in a port project) find the same editors."""
+    import json
+    f = engines_file(cfg)
+    if not f:
+        return None
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f, "w", encoding="utf-8") as fh:
+        json.dump({"godot": godot_exe(cfg), "unity": unity_exe(cfg),
+                   "note": "Set from the Qwen dashboard's Play tab. Tests read the editor paths from here."}, fh, indent=2)
+    return f
+
+
+def browse(engine):
+    """Shows a Windows 'pick a file' box on this PC and returns the chosen .exe (or None)."""
+    import subprocess
+    title = "Pick the Godot editor (Godot_v4....exe)" if engine == "godot" else "Pick the Unity editor (Editor\\Unity.exe)"
+    start = os.path.join(os.environ.get("ProgramFiles", ""), "Unity", "Hub", "Editor") if engine == "unity" else os.path.join(os.path.expanduser("~"), "Downloads")
+    ps = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; "
+          "$f.Title = '%s'; $f.Filter = 'Programs (*.exe)|*.exe'; $f.InitialDirectory = '%s'; "
+          "$w = New-Object System.Windows.Forms.Form; $w.TopMost = $true; "
+          "if ($f.ShowDialog($w) -eq 'OK') { $f.FileName }") % (title, start)
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, timeout=600,
+                           creationflags=0x08000000 if os.name == "nt" else 0)
+        out = r.stdout.decode("utf-8", "replace").strip()
+        return out if out.lower().endswith(".exe") and os.path.isfile(out) else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def target(project, engine):
@@ -58,19 +110,19 @@ def target(project, engine):
 def _items(name, src, entry, engine, exe):
     ver = os.path.basename(os.path.dirname(os.path.dirname(exe))) if exe and engine == "unity" else None
     if engine == "godot":
-        run = '"%s"' % exe if exe else "godot"
+        run = "the Godot editor from ..\\_tools\\engines.json (key godot)"
         return [
             "Read the original game in `%s` (starts at `%s`) and write PORTING.md here: every screen/state, every system and data table, the controls, sounds and art files, each mapped to the Godot scene or GDScript file it becomes. Do not change the original. Check: PORTING.md lists every screen/state and file of the original." % (src, entry),
-            "Create a Godot 4 project here: project.godot (same window size and title as the original), res://scenes/main.tscn with a Main node and res://scripts/main.gd, and a smoke_test.py that runs `%s --headless --path . --quit-after 300` and fails on any error line. Check: python smoke_test.py prints SMOKE OK." % run,
+            "Create a Godot 4 project here: project.godot (same window size and title as the original), res://scenes/main.tscn with a Main node and res://scripts/main.gd, and a smoke_test.py that runs %s with `--headless --path . --quit-after 300` and fails on any error line. Check: python smoke_test.py prints SMOKE OK." % run,
             "Port the game rules and data (no screens yet) to GDScript in res://scripts/, one file per original module, as listed in PORTING.md. Add tests/test_logic.gd and a logic_test.py that runs it headless with `-s tests/test_logic.gd` and checks its OK line. Check: python logic_test.py passes.",
             "Port the title screen and the flow between screens (states) as scenes, with the same controls as the original. Check: smoke_test.py passes and main.tscn opens the title screen.",
             "Port the main gameplay screen and its HUD, wired to the ported rules. Check: a headless test drives one full round of play and prints OK.",
             "Copy the original's sounds and art into res://assets/ (keep the originals) and hook them up; draw anything the original draws in code the same way. Check: smoke_test.py passes with no missing-resource errors.",
         ]
-    run = '"%s"' % exe if exe else "Unity.exe"
+    run = "the Unity editor from ..\\_tools\\engines.json (key unity)"
     return [
         "Read the original game in `%s` (starts at `%s`) and write PORTING.md here: every screen/state, every system and data table, the controls, sounds and art files, each mapped to the Unity scene, prefab or C# script it becomes. Do not change the original. Check: PORTING.md lists every screen/state and file of the original." % (src, entry),
-        "Create a Unity 2D project here by hand: Assets/Scenes, Assets/Scripts, Packages/manifest.json and ProjectSettings/ProjectVersion.txt%s, plus a smoke_test.py that runs `%s -batchmode -nographics -quit -projectPath . -logFile -` and fails on any 'error CS' line. Check: python smoke_test.py prints SMOKE OK." % ((" (m_EditorVersion: %s)" % ver) if ver else "", run),
+        "Create a Unity 2D project here by hand: Assets/Scenes, Assets/Scripts, Packages/manifest.json and ProjectSettings/ProjectVersion.txt%s, plus a smoke_test.py that runs %s with `-batchmode -nographics -quit -projectPath . -logFile -` and fails on any 'error CS' line. Check: python smoke_test.py prints SMOKE OK." % ((" (m_EditorVersion: %s)" % ver) if ver else "", run),
         "Port the game rules and data (no screens yet) to plain C# classes in Assets/Scripts/Core (no UnityEngine types), one per original module, as listed in PORTING.md. Add a small logic test (a dotnet console project in Tests/ that includes those files, or an EditMode test) and a logic_test.py that runs it. Check: python logic_test.py passes.",
         "Port the title screen and the flow between screens (states) with the same controls as the original. Check: smoke_test.py passes.",
         "Port the main gameplay screen and its HUD, wired to the Core rules. Check: smoke_test.py and logic_test.py pass.",
