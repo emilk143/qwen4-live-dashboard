@@ -1,0 +1,15 @@
+{
+  "id": "game_feel",
+  "icon": "✨",
+  "name": "Game feel",
+  "layer": "game",
+  "desc": "Small touches that make a game satisfying to play.",
+  "cycles": 2,
+  "checks": [
+    "Hits and important events have feedback: screen shake, flash or particles (a test checks they trigger)",
+    "Every player action plays a sound, and music has its own volume",
+    "Screens change with a short transition instead of a hard cut",
+    "Buttons and menu items show hover/selected and pressed states",
+    "Wins, losses and level-ups show a clear message or animation"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "api_reliable",
+  "icon": "🧱",
+  "name": "Reliability",
+  "layer": "api",
+  "desc": "Behaves well under load and over time.",
+  "cycles": 2,
+  "checks": [
+    "Timeouts are set on all network and file operations",
+    "A load test with 50 parallel requests or runs finishes with no errors",
+    "Logs have timestamps and levels and do not contain secrets"
+  ]
+}

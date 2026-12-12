@@ -31,6 +31,7 @@ import control  # noqa: E402
 import extras  # noqa: E402
 import play  # noqa: E402
 import port  # noqa: E402
+import packs  # noqa: E402
 import updates  # noqa: E402
 import setup_wizard  # noqa: E402
 import comfy  # noqa: E402
@@ -1029,6 +1030,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"ok": True, "repos": github.repos()})
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": str(e)})
+            if u.path == "/api/packs":
+                return self.send(200, packs.view(p.path, [c["text"] for c in goal.read(p.path)["checks"]]))
             if u.path == "/api/port":
                 eng = q.get("engine") or ""
                 if eng not in port.ENGINES:
@@ -1373,6 +1376,17 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(settings.LESSONS_DIR, "cleanup-now.flag"), "w", encoding="utf-8") as fh:
                 fh.write(time.strftime("%Y-%m-%d %H:%M:%S"))
             return self.send(200, {"ok": True, "msg": "The lessons will be cleaned up before the TODO loop's next item (a backup is kept in lessons\\backups)."})
+        if u.path == "/api/packs":
+            if body.get("action") == "suggest":
+                try:
+                    return self.send(200, dict(packs.suggest(p.path, settings.user_name()), ok=True))
+                except Exception as e:  # noqa: BLE001
+                    return self.send(200, {"ok": False, "msg": "Qwen could not answer: %s" % e})
+            n, existed = packs.add_to_goal(p.path, body.get("checks") or [], control.BACKUPS)
+            if n:
+                control.note("Goal: added %d Refine & Polish check%s" % (n, "" if n == 1 else "s"))
+            return self.send(200, {"ok": True, "added": n, "msg": ("Added %d check%s to the goal." % (n, "" if n == 1 else "s") +
+                                   ("" if existed else " A new goal was made for them, with goal mode on.")) if n else "Those checks are already in the goal."})
         if u.path == "/api/port":
             ok, msg = port.create(p.path, body.get("engine"), play.find_entry(p.path)[0], CFG)
             if ok:

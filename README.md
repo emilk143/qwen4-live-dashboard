@@ -188,6 +188,13 @@ out, the model reviews the project against the checks (without changing code), t
 short note, and adds the next items for the rest under `## Goal cycle N` in `TODO.md`. The loop stops when every
 check passes (and your `check_command`, if you set one) or a limit is reached.
 
+## Refine & Polish
+
+The **Goal** tab has ready-made check packs for making a product solid: bug hunt, performance, code quality, tests,
+security basics and release readiness, plus add-ons for games, websites, apps and APIs. Pick packs or single checks
+(or let the model suggest some) and they are added to `GOAL.md`, so goal mode works through them. Packs are JSON files
+in `dashboard/packs/`: add your own the same way.
+
 ## Progress pictures
 
 With `snapshot.enabled` set to `true`, the dashboard renders the project after every item that passes (from exactly

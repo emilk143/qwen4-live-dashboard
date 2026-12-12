@@ -1,0 +1,13 @@
+{
+  "id": "web_links",
+  "icon": "🔗",
+  "name": "Links & forms",
+  "layer": "website",
+  "desc": "Nothing broken for visitors.",
+  "cycles": 1,
+  "checks": [
+    "A link checker finds no broken internal or external links",
+    "Every form validates input, shows clear errors and works without a page error",
+    "The 404 page is friendly and links back home"
+  ]
+}

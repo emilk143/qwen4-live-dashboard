@@ -1,0 +1,13 @@
+{
+  "id": "app_onboard",
+  "icon": "👋",
+  "name": "First run & onboarding",
+  "layer": "app",
+  "desc": "The first minute decides if people stay.",
+  "cycles": 1,
+  "checks": [
+    "A first run shows a short welcome or guide and can be skipped",
+    "Empty states (no data yet) explain what to do next",
+    "Every action gives feedback (loading, success or error message)"
+  ]
+}

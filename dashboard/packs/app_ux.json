@@ -1,0 +1,13 @@
+{
+  "id": "app_ux",
+  "icon": "🧭",
+  "name": "UI polish",
+  "layer": "app",
+  "desc": "Consistent, clear screens.",
+  "cycles": 1,
+  "checks": [
+    "Spacing, fonts and colours follow one style used on every screen",
+    "Window/screen resizing keeps the layout usable down to the smallest supported size",
+    "Keyboard shortcuts exist for the main actions and are listed in the help"
+  ]
+}

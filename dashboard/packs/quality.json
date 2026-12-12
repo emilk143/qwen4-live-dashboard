@@ -1,0 +1,15 @@
+{
+  "id": "quality",
+  "icon": "🧹",
+  "name": "Code quality",
+  "layer": "core",
+  "desc": "Clean code is easier for Qwen (and people) to change without breaking things.",
+  "cycles": 2,
+  "checks": [
+    "No unused functions, imports or files (a lint/dead-code check passes)",
+    "No duplicated functions: repeated code is moved into one shared helper",
+    "No function is longer than about 60 lines; long ones are split into named helpers",
+    "The project's linter passes with no errors (ruff/flake8 for Python, eslint for JS/TS, or the language's standard one)",
+    "Public functions and classes have short docstrings or comments, and type hints where the language supports them"
+  ]
+}

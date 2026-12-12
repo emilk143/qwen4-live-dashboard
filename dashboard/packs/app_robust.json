@@ -1,0 +1,14 @@
+{
+  "id": "app_robust",
+  "icon": "🛟",
+  "name": "Offline & error handling",
+  "layer": "app",
+  "desc": "Bad network or bad data should never lose work.",
+  "cycles": 2,
+  "checks": [
+    "With no network the app shows a clear message and keeps working where it can",
+    "User data is saved safely (written to a temp file then renamed, or a transaction) and survives a crash mid-save",
+    "Unexpected errors are caught, logged to a file and shown as a friendly message",
+    "A crash or error log can be found and read by the user or developer"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "game_options",
+  "icon": "🎛",
+  "name": "Player options & accessibility",
+  "layer": "game",
+  "desc": "Let players set the game up for themselves.",
+  "cycles": 2,
+  "checks": [
+    "An options screen has music and sound volume, fullscreen and key bindings",
+    "Settings are saved and loaded again on the next start",
+    "The game can be paused at any time",
+    "Text is readable at the default window size and colours stay clear for colour-blind players (no red/green only cues)",
+    "Controller/gamepad input works for the main controls"
+  ]
+}

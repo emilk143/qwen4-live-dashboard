@@ -1,0 +1,15 @@
+{
+  "id": "release",
+  "icon": "📦",
+  "name": "Release ready",
+  "layer": "core",
+  "desc": "Everything needed to hand it to someone else.",
+  "cycles": 1,
+  "checks": [
+    "README.md explains what it is, how to install and run it, and the controls or main features",
+    "There is a version number and a CHANGELOG.md",
+    "A clean build or package is made from scratch with one command and runs",
+    "No debug prints, test shortcuts or leftover TODO/FIXME comments in the shipped code",
+    "It has a proper name/title and an icon where the platform supports one"
+  ]
+}

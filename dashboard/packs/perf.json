@@ -1,0 +1,14 @@
+{
+  "id": "perf",
+  "icon": "⚡",
+  "name": "Performance",
+  "layer": "core",
+  "desc": "Make it start fast, stay smooth and not waste memory.",
+  "cycles": 2,
+  "checks": [
+    "Start-up time is measured by a test and is under 3 seconds",
+    "The main loop or main request stays within budget (60 FPS for real-time, under 200 ms for a response), measured by a test",
+    "Memory does not keep growing during a 10-minute automated run (measured start vs end, under 10% growth)",
+    "A profile of the slowest functions is saved to PERFORMANCE.md and the top 3 hot spots are improved"
+  ]
+}

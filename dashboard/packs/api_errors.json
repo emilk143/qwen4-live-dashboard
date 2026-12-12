@@ -1,0 +1,13 @@
+{
+  "id": "api_errors",
+  "icon": "💬",
+  "name": "Clear errors & validation",
+  "layer": "api",
+  "desc": "Good tools tell you what went wrong and how to fix it.",
+  "cycles": 1,
+  "checks": [
+    "Every input is validated, with a test for each kind of bad input",
+    "Error messages say what was wrong and what to do instead",
+    "Exit codes or HTTP status codes are correct for success and each failure"
+  ]
+}

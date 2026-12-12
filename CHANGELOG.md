@@ -4,7 +4,19 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.8.2] - 2026-12-12
+## [1.9.0] - unreleased
+
+Refine & Polish packs
+- New packs/ folder with 19 ready-made goal check packs: 6 for any product (Bug hunt, Performance, Code quality,
+  Tests, Security basics, Release ready) plus add-ons for games, websites, apps and APIs. Adding a pack is adding a
+  JSON file.
+- A Refine & Polish card on the Goal tab detects what kind of product the project is, shows the packs that fit
+  (or all of them), lets you tick checks or whole packs, marks checks the goal already has, and adds them to
+  GOAL.md (duplicates skipped; a goal with goal mode on is made if there is none). "Suggest packs for this project"
+  asks the model which packs would help most and ticks them for you to review.
+- Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
+
+ - 2026-12-12
 
 - Play finds games whose start file is inside a package (<package>/main.py, __main__.py or game.py that uses pygame)
   and runs them as `python -m package.main`, so their `from package import ...` lines work.

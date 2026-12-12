@@ -1,0 +1,14 @@
+{
+  "id": "web_mobile",
+  "icon": "📱",
+  "name": "Mobile & accessibility",
+  "layer": "website",
+  "desc": "Works on phones and for everyone.",
+  "cycles": 2,
+  "checks": [
+    "Every page works at 375 px wide with no sideways scrolling (a screenshot test checks it)",
+    "Buttons and links are at least 44 px tall on mobile",
+    "An accessibility check (axe or Lighthouse) shows no serious issues",
+    "Everything can be used with the keyboard alone, with a visible focus outline"
+  ]
+}

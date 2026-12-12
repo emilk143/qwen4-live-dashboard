@@ -1,0 +1,14 @@
+{
+  "id": "web_speed",
+  "icon": "🚀",
+  "name": "Page speed",
+  "layer": "website",
+  "desc": "Fast pages keep visitors.",
+  "cycles": 2,
+  "checks": [
+    "A Lighthouse (or similar) run scores 90+ for performance on the main pages, saved to a report",
+    "Images are compressed and sized for display, with lazy loading below the fold",
+    "CSS and JS are minified for the build and nothing render-blocking loads before the content",
+    "The main page loads in under 2 seconds on a throttled 4G profile"
+  ]
+}

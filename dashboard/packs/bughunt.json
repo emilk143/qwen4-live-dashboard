@@ -1,0 +1,15 @@
+{
+  "id": "bughunt",
+  "icon": "🐞",
+  "name": "Bug hunt",
+  "layer": "core",
+  "desc": "Find and fix crashes and wrong behaviour before players or users do.",
+  "cycles": 2,
+  "checks": [
+    "A scripted full run (start to finish of the main flow) completes with no errors or warnings in the output",
+    "A random-input test (keys, clicks or requests) runs for 5 minutes with no crash or exception",
+    "Edge cases are handled: empty, zero, maximum and invalid values each have a test that passes",
+    "Every screen, page or command can be reached and left again (a test visits each one)",
+    "Every bug found has a test that fails before the fix and passes after it"
+  ]
+}

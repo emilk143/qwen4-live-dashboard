@@ -1,0 +1,13 @@
+{
+  "id": "api_docs",
+  "icon": "📘",
+  "name": "Docs & examples",
+  "layer": "api",
+  "desc": "People can use it without reading the code.",
+  "cycles": 1,
+  "checks": [
+    "Every command, endpoint or public function is documented with an example",
+    "A --help (or /docs) output lists every option",
+    "The examples in the docs are run by a test and work"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "security",
+  "icon": "🔒",
+  "name": "Security basics",
+  "layer": "core",
+  "desc": "Common mistakes that leak data or let bad input in.",
+  "cycles": 1,
+  "checks": [
+    "No passwords, tokens or keys are written in the code or committed files (a scan for secrets passes)",
+    "All outside input (files, forms, network, command line) is checked before use, with tests for bad input",
+    "Dependencies are listed with versions and none has a known critical vulnerability (pip-audit / npm audit)",
+    "Errors shown to users do not expose file paths, stack traces or internal details"
+  ]
+}

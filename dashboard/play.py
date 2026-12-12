@@ -54,7 +54,7 @@ def last_commit(project):
 def uses_pygame(project, entry):
     try:
         with open(os.path.join(project, entry), "r", encoding="utf-8", errors="replace") as fh:
-            if re.search(r"^\s*(import|from)\s+pygame", fh.read(), re.M):
+            if re.search(r"^\s*(?:import\s+(?:[\w.]+\s*,\s*)*pygame\b|from\s+pygame\b)", fh.read(), re.M):
                 return True
     except OSError:
         pass
@@ -62,7 +62,7 @@ def uses_pygame(project, entry):
         for fn in os.listdir(project):
             if fn.endswith(".py"):
                 with open(os.path.join(project, fn), "r", encoding="utf-8", errors="replace") as fh:
-                    if re.search(r"^\s*(import|from)\s+pygame", fh.read(200000), re.M):
+                    if re.search(r"^\s*(?:import\s+(?:[\w.]+\s*,\s*)*pygame\b|from\s+pygame\b)", fh.read(200000), re.M):
                         return True
     except OSError:
         pass
@@ -83,7 +83,7 @@ def find_entry(project):
                 fp = os.path.join(d.path, f)
                 if os.path.isfile(fp):
                     with open(fp, encoding="utf-8", errors="replace") as fh:
-                        if re.search(r"^\s*(import|from)\s+pygame", fh.read(200000), re.M):
+                        if re.search(r"^\s*(?:import\s+(?:[\w.]+\s*,\s*)*pygame\b|from\s+pygame\b)", fh.read(200000), re.M):
                             pkg = os.path.isfile(os.path.join(d.path, "__init__.py"))
                             mod = (d.name if f == "__main__.py" else d.name + "." + f[:-3]) if pkg else None
                             return d.name + "/" + f, mod

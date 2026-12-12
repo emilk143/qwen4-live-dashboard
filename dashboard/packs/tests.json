@@ -1,0 +1,14 @@
+{
+  "id": "tests",
+  "icon": "🧪",
+  "name": "Test coverage",
+  "layer": "core",
+  "desc": "Tests catch regressions so every later change is safe.",
+  "cycles": 2,
+  "checks": [
+    "Every core module or system has at least one test file",
+    "Every screen, page or command has a test that opens it and checks what it shows",
+    "All tests pass together in under 30 seconds",
+    "A coverage report is saved (TESTING.md) and core logic coverage is at least 70%"
+  ]
+}

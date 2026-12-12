@@ -1,0 +1,14 @@
+{
+  "id": "web_seo",
+  "icon": "🔎",
+  "name": "SEO & sharing",
+  "layer": "website",
+  "desc": "Help search engines and social sites show the site well.",
+  "cycles": 1,
+  "checks": [
+    "Every page has a unique title and meta description",
+    "There is a sitemap.xml and robots.txt",
+    "Pages have Open Graph tags (title, description, image) for link previews",
+    "Headings are in order (one h1 per page) and images have alt text"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "game_balance",
+  "icon": "⚖",
+  "name": "Balance pass",
+  "layer": "game",
+  "desc": "Tune numbers with data instead of guesses.",
+  "cycles": 2,
+  "checks": [
+    "A simulation plays 50 automated runs and saves win rate, run length and damage numbers to BALANCE.md",
+    "The win rate for a normal player strategy is between 30% and 60%",
+    "No single item, move or choice wins more than twice as often as the average one",
+    "Difficulty rises over the run (later stages are measurably harder in the simulation)"
+  ]
+}
