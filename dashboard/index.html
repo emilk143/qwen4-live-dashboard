@@ -187,6 +187,46 @@ details.gEdit>summary{cursor:pointer;font-weight:600;padding:4px 0}
 .pk .tag{font-size:10px;padding:1px 6px;border-radius:8px;background:#2a3140;color:#b9c3d6;white-space:nowrap}.pk .tag.q{background:rgba(255,210,74,.2);color:#ffd76e}
 .pk ul{list-style:none;margin:0;padding:0}.pk li{font-size:12.5px;line-height:1.3;padding:2px 0}.pk li label{display:flex;gap:6px;align-items:flex-start;cursor:pointer}
 .pk li.have{color:var(--mut)}.pk li input{margin-top:2px}
+/* Goal screen: compact header + sub-tabs */
+#v-goal{gap:10px}
+#v-goal .card{padding:12px 14px}
+#v-goal .gTop{position:sticky;top:var(--hdrH,52px);z-index:4;padding-bottom:0}
+#v-goal .gHero{grid-template-columns:auto minmax(0,1fr);gap:14px}
+#v-goal .gSwitch{min-width:96px;gap:3px}
+#v-goal .gSwitch button{width:78px;height:36px}
+#v-goal .gSwitch button::after{width:26px;height:26px;top:3px;left:4px}
+#v-goal .gSwitch button.on::after{left:46px}
+#v-goal .gSwitch b{font-size:12px}
+.gHead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gHead b{font-size:16px}.gHead #goalReload{padding:2px 8px}
+#v-goal .gGoalText{font-size:13.5px;margin:6px 0 0;padding:6px 10px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#v-goal .gGoalText.open{display:block}
+.gRow{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
+#v-goal .gBig{flex:1 1 200px;margin:0;height:10px}
+#v-goal .gStats{display:flex;gap:6px;flex-wrap:wrap;margin:0}
+#v-goal .gStat{padding:3px 9px;border-radius:14px;display:flex;gap:6px;align-items:baseline}
+#v-goal .gStat .k{font-size:11px}#v-goal .gStat .v{font-size:13px}
+.gTabs{display:flex;gap:2px;margin-top:10px;border-top:1px solid var(--line);padding-top:6px;overflow-x:auto}
+.gTabs button{background:none;border:none;border-bottom:3px solid transparent;border-radius:0;padding:6px 12px;color:var(--mut);white-space:nowrap}
+.gTabs button.on{color:var(--text);border-bottom-color:#ffd24a}
+.gTabs .n{font-size:11px;background:#2a3140;border-radius:9px;padding:0 6px;margin-left:3px}
+.gPane{display:none}.gPane.on{display:block}
+.gBarRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.gBarRow .gFilter{margin:0}
+.gLegend .sbox{display:inline-flex!important;transform:scale(.7);vertical-align:middle}
+#v-goal .gChecks{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:6px;margin-top:8px}
+#v-goal .gChecks li{padding:6px 9px;cursor:pointer;align-items:center}
+#v-goal .gChecks li .ev,#v-goal .gChecks li .its{display:none}
+#v-goal .gChecks li.open{grid-column:1/-1;align-items:flex-start}
+#v-goal .gChecks li.open .ev,#v-goal .gChecks li.open .its{display:block}
+#v-goal .gChecks .t{font-size:13.5px}#v-goal .gChecks .st{font-size:11.5px;color:var(--mut);margin-top:0}
+.gCols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media(max-width:900px){.gCols{grid-template-columns:minmax(0,1fr)}#v-goal .gChecks{grid-template-columns:minmax(0,1fr)}#v-goal .gTop{position:static}}
+/* packs: collapsed cards */
+#v-goal .pkGrid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin-top:8px}
+#v-goal .pk{padding:8px 10px}
+#v-goal .pk .d{margin:2px 0 0}
+#v-goal .pk details summary{cursor:pointer;font-size:12px;color:#9fb3d1;margin-top:4px;list-style:none}
+#v-goal .pk details summary::-webkit-details-marker{display:none}
+#v-goal .pk details[open] summary{margin-bottom:4px}
 .pkBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;position:sticky;bottom:0;background:var(--panel);padding:8px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes workPulse{50%{box-shadow:0 0 0 4px rgba(94,231,255,.18)}}
@@ -572,44 +612,57 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   </div>
 </section>
 
-<section class="view ctl" id="v-goal" style="grid-template-columns:1.35fr 1fr">
-  <div class="card full">
+<section class="view ctl" id="v-goal" style="grid-template-columns:minmax(0,1fr)">
+  <div class="card full gTop">
     <div class="gHero">
-      <div class="gSwitch"><button id="goalSwitch" title="Turn goal mode on or off (saves at once)"></button><b id="goalSwLabel">…</b><span class="small" id="goalSwHint"></span></div>
+      <div class="gSwitch"><button id="goalSwitch" title="Turn goal mode on or off (saves at once)"></button><b id="goalSwLabel">…</b></div>
+      <div style="min-width:0">
+        <div class="gHead"><b>🎯 <span id="goalProj"></span></b><span class="pill" id="goalPhase"></span><span class="small" id="goalSwHint"></span><span class="spacer"></span><button id="goalReload" title="Reload">↻</button></div>
+        <div class="gGoalText" id="goalShow" title="Click to show all of it"></div>
+        <div class="gRow"><div class="gBig"><i id="goalBigBar" style="width:0"></i></div><div class="gStats" id="goalStats"></div></div>
+      </div>
+    </div>
+    <div class="gTabs" id="goalTabs">
+      <button data-gt="checks" class="on">✅ Checklist <span class="n" id="gtChecks"></span></button>
+      <button data-gt="polish">✨ Refine &amp; Polish <span class="n" id="gtPolish"></span></button>
+      <button data-gt="hist">🕘 Reviews &amp; limits</button>
+      <button data-gt="edit">✏️ Edit goal</button>
+    </div>
+  </div>
+
+  <div class="card full gPane on" data-gp="checks">
+    <div class="gBarRow"><div class="gFilter" id="goalFilter"></div><span class="small" id="goalHint"></span><span class="spacer"></span><span class="small gLegend"><span class="sbox done" style="display:inline-flex;transform:scale(.8)">✓</span> passes · <span class="sbox working" style="display:inline-flex;transform:scale(.8)"></span> working on it now · <span class="sbox ready" style="display:inline-flex;transform:scale(.8)">✓</span> its items are done, confirmed at the next review · <span class="sbox planned" style="display:inline-flex;transform:scale(.8)">…</span> items planned · <span class="sbox pending" style="display:inline-flex;transform:scale(.8)">✕</span> not yet</span></div>
+    <ul class="gChecks" id="goalStatus"></ul>
+    <div class="small" style="margin-top:6px">Click a check to see Qwen's latest evidence and the items working on it.</div>
+  </div>
+
+  <div class="card full gPane" data-gp="polish" id="pkCard">
+    <div class="gBarRow"><span class="small">Ready-made checks developers use to find bugs and make a product better. Tick packs or single checks, then add them to the goal.</span><span class="spacer"></span>
+      <label class="small">Product type <select id="pkType"></select></label></div>
+    <div class="small" id="pkWhy" style="margin-top:4px"></div>
+    <div class="pkGrid" id="pkGrid"></div>
+    <div class="pkBar"><button class="primary" id="pkAdd" disabled>Add to the goal</button><button id="pkSuggest" title="Qwen reads this project and picks the packs that would help most (under a minute, or a few minutes while Qwen is busy with the TODO list)">🧠 Suggest packs for this project</button><button id="pkClear">Clear picks</button><span class="small" id="pkInfo"></span></div>
+  </div>
+
+  <div class="card full gPane" data-gp="hist">
+    <div class="gCols">
+      <div><h2>Review history</h2><ul class="gHist" id="goalCyclesList"></ul></div>
       <div>
-        <h2 style="margin:0">🎯 Goal for <span id="goalProj"></span> <span class="spacer"></span><span class="pill" id="goalPhase"></span></h2>
-        <div class="gGoalText" id="goalShow"></div>
-        <div class="gBig"><i id="goalBigBar" style="width:0"></i></div>
-        <div class="gStats" id="goalStats"></div>
+        <h2>Limits</h2>
+        <div class="btns">
+          <label class="small">stop after <input type="number" id="goalCycles" min="1" max="200" style="width:60px"> review cycles</label>
+          <label class="small">or <input type="number" id="goalHours" min="0.5" max="168" step="0.5" style="width:60px"> hours</label>
+          <button id="goalLimSave">Save limits</button>
+        </div>
+        <h2 style="margin-top:14px">How it works</h2>
+        <div class="small" style="line-height:1.5">When the TODO list runs out and goal mode is on, Qwen <b>reviews</b> the project against every check (with evidence), ticks what passes, adds 3 to 6 new TODO items for the most important checks that don't pass yet, and works through them. Then it reviews again, until every check passes or a limit is reached.</div>
       </div>
     </div>
   </div>
-  <div class="card">
-    <h2>Checklist <span class="small" id="goalHint"></span><span class="spacer"></span><button id="goalReload">Reload</button></h2>
-    <div class="gFilter" id="goalFilter"></div>
-    <ul class="gChecks" id="goalStatus"></ul>
-  </div>
-  <div class="card full" id="pkCard">
-    <h2>✨ Refine &amp; Polish <span class="small">ready-made checks developers use to find bugs and make a product better</span><span class="spacer"></span>
-      <label class="small">Product type <select id="pkType"></select></label></h2>
-    <div class="small" id="pkWhy"></div>
-    <div class="pkGrid" id="pkGrid"></div>
-    <div class="pkBar"><button class="primary" id="pkAdd" disabled>Add to the goal</button><button id="pkSuggest" title="Qwen reads this project and picks the packs that would help most (under a minute, or a few minutes while he is busy with the TODO list)">🧠 Suggest packs for this project</button><button id="pkClear">Clear picks</button><span class="small" id="pkInfo"></span></div>
-  </div>
-  <div class="card">
-    <h2>How it works</h2>
-    <div class="small" style="line-height:1.5">When the TODO list runs out and goal mode is on, Qwen <b>reviews</b> the project against every check (with evidence), ticks what passes, adds 3 to 6 new TODO items for the most important checks that don't pass yet, and works through them. Then it reviews again. It stops when every check passes, or at the cycle or hour limit below.<br><span class="sbox done" style="display:inline-flex;transform:scale(.8)">✓</span> passes · <span class="sbox working" style="display:inline-flex;transform:scale(.8)"></span> working on it now · <span class="sbox ready" style="display:inline-flex;transform:scale(.8)">✓</span> its items are done, confirmed at the next review · <span class="sbox planned" style="display:inline-flex;transform:scale(.8)">…</span> items planned · <span class="sbox pending" style="display:inline-flex;transform:scale(.8)">✕</span> not yet</div>
-    <h2 style="margin-top:14px">Review history</h2>
-    <ul class="gHist" id="goalCyclesList"></ul>
-    <h2 style="margin-top:14px">Limits</h2>
-    <div class="btns">
-      <label class="small">stop after <input type="number" id="goalCycles" min="1" max="200" style="width:60px"> review cycles</label>
-      <label class="small">or <input type="number" id="goalHours" min="0.5" max="168" step="0.5" style="width:60px"> hours</label>
-      <button id="goalLimSave">Save limits</button>
-    </div>
-    <details class="gEdit" id="goalEdit" style="margin-top:12px">
-      <summary>✏️ Edit the goal and checks</summary>
-      <div class="small">Describe the finished project and list checks Qwen can test. When the TODO list runs out, Qwen reviews the project against the checks, ticks what passes, adds the next TODO items for the rest and keeps going until every check passes or a limit is reached. Saved as GOAL.md in the project.</div>
+
+  <div class="card full gPane" data-gp="edit">
+    <details class="gEdit" id="goalEdit" open style="display:none"><summary></summary></details>
+    <div class="small">Describe the finished project and list checks Qwen can test. When the TODO list runs out, Qwen reviews the project against the checks, ticks what passes, adds the next TODO items for the rest and keeps going until every check passes or a limit is reached. Saved as GOAL.md in the project.</div>
     <div class="goalSugBox">
       <div class="small"><b>Ideas to start from</b>: pick a template or let Qwen suggest from this project, then click any idea to use it. You can always type your own.</div>
       <div class="btns" id="goalPresets" style="margin-top:6px"></div>
@@ -621,8 +674,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <label class="small" style="display:block;margin-top:8px">Checklist: one check per line. Each should be something Qwen can test or see.</label>
     <div class="sugChips" id="goalSugChecks"></div>
     <textarea id="goalChecks" rows="8" style="width:100%" placeholder="Notes can be tagged and listed by tag&#10;Search finds notes by any word, ignoring case&#10;Export writes every note to a Markdown file&#10;All tests pass and the program runs with no errors"></textarea>
-      <div class="btns"><button class="primary" id="goalSave">Save goal</button><button class="restartBtn" title="Start Qwen on the TODO list; when it runs out, Qwen reviews the goal">↻ Start Qwen</button></div>
-    </details>
+    <div class="btns"><button class="primary" id="goalSave">Save goal</button><button class="restartBtn" title="Start Qwen on the TODO list; when it runs out, Qwen reviews the goal">↻ Start Qwen</button></div>
   </div>
 </section>
 
@@ -1559,14 +1611,14 @@ async function loadGoal() {
   if (!(document.activeElement && ['goalText', 'goalChecks'].includes(document.activeElement.id))) {
     $('#goalText').value = GOAL.goal || ''; $('#goalChecks').value = GOAL.checks.map(c => c.text).join('\n');
   }
-  if (!GOAL.exists) $('#goalEdit').open = true;
+  if (!GOAL.exists && !loadGoal.sent) { loadGoal.sent = 1; goalTab('edit'); }
   if (document.activeElement !== $('#goalCycles')) $('#goalCycles').value = st.max_cycles;
   if (document.activeElement !== $('#goalHours')) $('#goalHours').value = st.max_hours;
   $('#goalProj').textContent = S ? S.name : '';
   $('#goalSwitch').className = on ? 'on' : ''; $('#goalSwitch').disabled = !GOAL.exists || !n;
   $('#goalSwLabel').textContent = !GOAL.exists ? 'No goal yet' : on ? 'Goal mode ON' : 'Goal mode OFF';
-  $('#goalSwHint').textContent = !GOAL.exists || !n ? 'Write a goal and checks below first' : on ? 'Qwen keeps going after the TODO list' : 'Qwen stops when the TODO list is done';
-  $('#goalShow').textContent = GOAL.exists && GOAL.goal && !GOAL.goal.startsWith('(') ? GOAL.goal : 'No goal yet. Open “Edit the goal and checks” below: pick a template or let Qwen suggest one from this project.';
+  $('#goalSwHint').textContent = !GOAL.exists || !n ? 'Write a goal and checks in ✏️ Edit goal first' : on ? 'Qwen keeps going after the TODO list' : 'Qwen stops when the TODO list is done';
+  $('#goalShow').textContent = GOAL.exists && GOAL.goal && !GOAL.goal.startsWith('(') ? GOAL.goal : 'No goal yet. Open ✏️ Edit goal: pick a template or let Qwen suggest one from this project.';
   $('#goalBigBar').style.width = (n ? ok / n * 100 : 0) + '%';
   const act = L && GOAL.loop_here && ['reviewing', 'planning', 'working'].includes(L.phase) ? L : null;
   $('#goalPhase').textContent = act ? (act.phase === 'reviewing' ? `🔍 reviewing now (review ${act.cycle})` : act.phase === 'planning' ? '📝 choosing the next items' : `🛠 working on goal cycle ${act.cycle}`)
@@ -1574,19 +1626,20 @@ async function loadGoal() {
   const cyc = GOAL.cycles || [], last = cyc[cyc.length - 1], hrs = act ? gTime(GOAL.run_started) : 0;
   const reviewed = GOAL.checks.map(c => c.review && c.review.when).filter(Boolean).sort().pop();
   $('#goalStats').innerHTML = [
-    ['Checks passing', n ? `${ok} of ${n}` : '–'],
-    ['Review cycles', `${cyc.length} of up to ${st.max_cycles}`],
-    ['Time limit', act ? `${hrs.toFixed(1)} of ${st.max_hours} h used` : `${st.max_hours} h per run`],
-    ['This cycle', last ? `${last.done} of ${last.total} items done` : 'no items yet'],
-    ['Last review', reviewed || 'not yet'],
-  ].map(([k, v]) => `<div class="gStat"><div class="k">${k}</div><div class="v">${esc(String(v))}</div></div>`).join('');
+    ['passing', n ? `${ok}/${n}` : '–'],
+    ['reviews', `${cyc.length}/${st.max_cycles}`],
+    ['time', act ? `${hrs.toFixed(1)}/${st.max_hours} h` : `${st.max_hours} h max`],
+    ['this cycle', last ? `${last.done}/${last.total} items` : '–'],
+    ['last review', reviewed || 'not yet'],
+  ].map(([k, v]) => `<div class="gStat"><span class="v">${esc(String(v))}</span><span class="k">${k}</span></div>`).join('');
   const counts = {}; GOAL.checks.forEach(c => counts[c.state] = (counts[c.state] || 0) + 1);
   const F = [['all', `All ${n}`], ['open', `Not passing ${n - ok}`], ['pass', `Passing ${ok}`]];
   $('#goalFilter').innerHTML = F.map(([k, l]) => `<button data-gf="${k}" class="${GOAL_FILTER === k ? 'on' : ''}">${l}</button>`).join('');
+  $('#gtChecks').textContent = n ? `${ok}/${n}` : '';
   $('#goalHint').textContent = !GOAL.exists ? 'no goal yet' : `${ok} of ${n} pass` + (counts.working ? ' · 1 being worked on' : '') + (counts.ready ? ` · ${counts.ready} waiting for the next review` : '');
   $('#goalStatus').innerHTML = n ? GOAL.checks.map((c, i) => ({c, i})).filter(({c}) => GOAL_FILTER === 'all' || (GOAL_FILTER === 'pass') === c.done).map(({c, i}) => {
     const its = c.items || [], rv = c.review || {};
-    return `<li class="${c.state}">${gBox(c.state)}<div style="flex:1;min-width:0"><div class="t">${i + 1}. ${esc(c.text)}</div>
+    return `<li class="${c.state}${G_OPEN.has(i) ? ' open' : ''}" data-ci="${i}" title="Click for details">${gBox(c.state)}<div style="flex:1;min-width:0"><div class="t">${i + 1}. ${esc(c.text)}</div>
       <div class="st">${esc(G_ST[c.state] ? G_ST[c.state][2] : '')}${its.length ? ` · ${its.filter(x => x.done).length} of ${its.length} item${its.length > 1 ? 's' : ''} done` : ''}</div>
       ${rv.text ? `<div class="ev">${rv.verdict === 'pass' ? '✅' : '🔎'} <b>${rv.when ? esc(rv.when) : 'Review'}:</b> ${esc(rv.text)}</div>` : ''}
       ${its.length ? `<ul class="its">${its.map(x => `<li>${x.done ? '✓' : x.current ? '▶' : '○'} ${esc(x.text.length > 150 ? x.text.slice(0, 150) + '…' : x.text)}</li>`).join('')}</ul>` : ''}</div></li>`;
@@ -1596,7 +1649,7 @@ async function loadGoal() {
   renderGoalSugs();
 }
 // ---- Refine & Polish packs
-let PK = null, PK_SEL = new Set(), PK_TYPE = null, PK_PICKS = {};
+let PK_OPEN = new Set(), PK = null, PK_SEL = new Set(), PK_TYPE = null, PK_PICKS = {};
 async function loadPacks() {
   try { PK = await get('/api/packs'); } catch (e) { return; }
   if (!PK_TYPE || !PK.types[PK_TYPE] && PK_TYPE !== 'all') PK_TYPE = PK.type;
@@ -1615,13 +1668,15 @@ function renderPacks() {
     return `<div class="pk ${some ? 'sel' : ''} ${why ? 'sug' : ''}"><h3><label><input type="checkbox" data-pk="${p.id}" ${all ? 'checked' : ''} ${free.length ? '' : 'disabled'}>${p.icon} ${esc(p.name)}</label>
       <span class="tag">${p.layer === 'core' ? 'any product' : esc(PK.types[p.layer] || p.layer)}</span><span class="tag" title="Rough number of goal cycles">~${p.cycles} cycle${p.cycles > 1 ? 's' : ''}</span></h3>
       ${why != null ? `<div class="d"><span class="tag q">🧠 Qwen suggests</span> ${esc(why)}</div>` : ''}<div class="d">${esc(p.desc)}</div>
-      <ul>${p.checks.map((c, i) => `<li class="${p.have[i] ? 'have' : ''}"><label><input type="checkbox" data-pkc="${p.id}:${i}" ${p.have[i] ? 'checked disabled' : PK_SEL.has(p.id + ':' + i) ? 'checked' : ''}>${esc(c)}${p.have[i] ? ' <span class="tag">in the goal</span>' : ''}</label></li>`).join('')}</ul></div>`;
+      <details ${some || why != null || PK_OPEN.has(p.id) ? 'open' : ''} data-pko="${p.id}"><summary>▸ ${p.checks.length} checks${p.have.some(Boolean) ? ` · ${p.have.filter(Boolean).length} in the goal` : ''}${some ? ` · ${free.filter(k => PK_SEL.has(k)).length} picked` : ''}</summary><ul>${p.checks.map((c, i) => `<li class="${p.have[i] ? 'have' : ''}"><label><input type="checkbox" data-pkc="${p.id}:${i}" ${p.have[i] ? 'checked disabled' : PK_SEL.has(p.id + ':' + i) ? 'checked' : ''}>${esc(c)}${p.have[i] ? ' <span class="tag">in the goal</span>' : ''}</label></li>`).join('')}</ul></details></div>`;
   }).join('');
   const n = PK_SEL.size, packsN = new Set([...PK_SEL].map(k => k.split(':')[0])).size;
   const cyc = PK.packs.filter(p => [...PK_SEL].some(k => k.startsWith(p.id + ':'))).reduce((a, p) => a + p.cycles, 0);
   $('#pkAdd').disabled = !n; $('#pkAdd').textContent = n ? `Add ${n} check${n > 1 ? 's' : ''} to the goal` : 'Add to the goal';
+  $('#gtPolish').textContent = n ? n + ' picked' : '';
   $('#pkInfo').textContent = n ? `${packsN} pack${packsN > 1 ? 's' : ''} · about ${cyc} goal cycle${cyc > 1 ? 's' : ''} of work` : 'Nothing picked yet.';
 }
+$('#pkGrid').addEventListener('toggle', e => { const d = e.target.dataset && e.target.dataset.pko; if (d) e.target.open ? PK_OPEN.add(d) : PK_OPEN.delete(d); }, true);
 $('#pkType').onchange = e => { PK_TYPE = e.target.value; renderPacks(); };
 $('#pkGrid').addEventListener('change', e => {
   const d = e.target.dataset;
@@ -1646,6 +1701,20 @@ $('#pkSuggest').onclick = async () => {
   $('#pkType').value = PK_TYPE; renderPacks();
   toast(`Qwen suggests ${r.picks.length} pack${r.picks.length > 1 ? 's' : ''} (${r.secs}s). They are ticked: check them, then press Add.`, 9000);
 };
+
+// ---- Goal screen sub-tabs (remembered)
+function goalTab(t) {
+  document.querySelectorAll('#goalTabs button').forEach(b => b.classList.toggle('on', b.dataset.gt === t));
+  document.querySelectorAll('#v-goal .gPane').forEach(x => x.classList.toggle('on', x.dataset.gp === t));
+  localStorage.setItem('qwen-goaltab', t);
+}
+$('#goalTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) goalTab(b.dataset.gt); });
+goalTab(localStorage.getItem('qwen-goaltab') || 'checks');
+$('#goalShow').onclick = () => $('#goalShow').classList.toggle('open');
+let G_OPEN = new Set();
+$('#goalStatus').addEventListener('click', e => { const li = e.target.closest('li[data-ci]'); if (!li) return; const i = +li.dataset.ci; G_OPEN.has(i) ? G_OPEN.delete(i) : G_OPEN.add(i); li.classList.toggle('open'); });
+const setHdrH = () => document.documentElement.style.setProperty('--hdrH', document.querySelector('header').offsetHeight + 'px');
+window.addEventListener('resize', setHdrH); setTimeout(setHdrH, 500);
 $('#goalFilter').addEventListener('click', e => { const k = e.target.dataset.gf; if (k) { GOAL_FILTER = k; loadGoal(); } });
 $('#goalSwitch').onclick = async () => {
   const on = !$('#goalSwitch').classList.contains('on');

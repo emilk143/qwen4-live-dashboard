@@ -15,6 +15,9 @@ Refine & Polish packs
   GOAL.md (duplicates skipped; a goal with goal mode on is made if there is none). "Suggest packs for this project"
   asks the model which packs would help most and ticks them for you to review.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
+- Redesigned Goal screen: a compact header that stays in view (switch, goal, progress bar, short stats) and sub-tabs
+  for Checklist, Refine & Polish, Reviews & limits and Edit goal (the last one is remembered). Checks sit in a grid
+  and open on click to show the latest evidence and their items; pack checks are folded until opened.
 
  - 2026-12-12
 
