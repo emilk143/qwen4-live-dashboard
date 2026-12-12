@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.7.0] - unreleased
+## [1.7.0] - 2026-12-12
 
 Dashboard
 - Remembers the open tab across reloads (and in the address, e.g. #progress).
