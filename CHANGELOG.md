@@ -17,6 +17,9 @@ Refine & Polish packs
   (or all of them), lets you tick checks or whole packs, marks checks the goal already has, and adds them to
   GOAL.md (duplicates skipped; a goal with goal mode on is made if there is none). "Suggest packs for this project"
   asks the model which packs would help most and ticks them for you to review.
+- TODO list reordering: drag an item by its ⠿ handle (with drop markers and auto-scroll), or use ⤒ / ⤓ to send it to
+  the top or bottom. Notes move with their item, and the item the loop is working on stays locked. While the loop runs,
+  "top" means right after the current item.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
 - Fixed: plans that named files by their full path (including paths with spaces) or by a bare file name in a
   subfolder were rejected as "files do not exist".

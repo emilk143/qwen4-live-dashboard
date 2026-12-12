@@ -672,6 +672,20 @@ def edit_todo(project, op, body):
         a, b = sorted([items[k], items[k2]], key=lambda x: x["start"])
         block_a, mid, block_b = new[a["start"]:a["end"]], new[a["end"]:b["start"]], new[b["start"]:b["end"]]
         new[a["start"]:b["end"]] = block_b + mid + block_a
+    elif op == "moveto":
+        # move item k (with its notes) before or after item "to"
+        to, pos = body.get("to"), body.get("pos", "before")
+        if not isinstance(k, int) or not isinstance(to, int) or not (0 <= k < len(items)) or not (0 <= to < len(items)):
+            return False, "Can't move there."
+        if to == k:
+            return False, "It is already there."
+        a, t = items[k], items[to]
+        block = new[a["start"]:a["end"]]
+        at = t["start"] if pos == "before" else t["end"]
+        if a["start"] < at:
+            at -= a["end"] - a["start"]
+        del new[a["start"]:a["end"]]
+        new[at:at] = block
     else:
         return False, "unknown edit"
     after = first_open(parse_items(new))

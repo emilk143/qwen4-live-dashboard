@@ -357,6 +357,12 @@ nav button{white-space:nowrap;padding:5px 9px}
 .kw{color:#c58cff}.st{color:#e7c27a}.cm{color:#6b7488;font-style:italic}.nu{color:#7fd1b9}.bi{color:#6aa9ff}
 @media (max-width:1100px){main{grid-template-columns:1fr}.progrid{grid-template-columns:1fr}}
 table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.kv td{padding:3px 6px;border-bottom:1px solid #2a2f3a;vertical-align:top}table.kv td:first-child{color:#8b93a5;white-space:nowrap}
+/* TODO drag and drop */
+#todoList li .dragH{cursor:grab;color:var(--mut);width:14px;flex:0 0 14px;text-align:center;user-select:none;opacity:.6}
+#todoList li:hover .dragH{opacity:1}
+#todoList li.dragging{opacity:.4}
+#todoList li.dropB{box-shadow:inset 0 3px 0 #4d8dff}
+#todoList li.dropA{box-shadow:inset 0 -3px 0 #4d8dff}
 </style>
 </head>
 <body>
@@ -1847,10 +1853,11 @@ async function loadTodo() {
     if (it.section !== sec) { sec = it.section; if (sec) html += `<li class="sec${/^Goal cycle/i.test(sec) ? ' goalSec' : ''}">${/^Goal cycle/i.test(sec) ? '🎯 ' : ''}${esc(sec)}</li>`; }
     const locked = running && k === curIdx;
     const st = itemStatus(it, k, wk);
-    html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''} st-${st}" data-i="${k}">
+    html += `<li class="${it.done ? 'done' : ''} ${k === curIdx ? 'cur' : ''} st-${st}" data-i="${k}" ${locked ? '' : 'draggable="true"'}>
+      <span class="dragH" title="${locked ? 'Qwen is working on this one' : 'Drag to move'}">${locked ? '' : '⠿'}</span>
       ${sbox(st, locked ? '' : 'data-act="toggle"').replace('title="' + ST_LABEL[st] + '"', 'title="' + ST_LABEL[st] + (locked ? '' : ' · click to mark ' + (it.done ? 'NOT done' : 'done')) + '"')}
       <span class="tx" data-act="edit" data-locked="${locked}">${esc(it.text)}${it.notes.map(n => needsHtml(n) || `<span class="nt">${esc(n)}</span>`).join('')}</span>
-      <button data-act="up" ${locked ? 'disabled' : ''} title="Move up">↑</button><button data-act="down" ${locked ? 'disabled' : ''} title="Move down">↓</button>
+      <button data-act="top" ${locked ? 'disabled' : ''} title="Move to the top (next up)">⤒</button><button data-act="up" ${locked ? 'disabled' : ''} title="Move up">↑</button><button data-act="down" ${locked ? 'disabled' : ''} title="Move down">↓</button><button data-act="bottom" ${locked ? 'disabled' : ''} title="Move to the bottom">⤓</button>
       ${it.done ? '' : '<button data-act="split" title="Split this job into smaller ones">✂</button><button data-act="here" title="Restart Qwen on this item now">▶</button>'}<button data-act="ins" title="Insert a new item below this one">+</button><button data-act="delete" ${locked ? 'disabled' : ''} title="Delete">✕</button></li>`;
   });
   const keepScroll = $('#todoList').scrollTop, first = !$('#todoList').dataset.seen;
@@ -1999,6 +2006,35 @@ $('#splitBtns').addEventListener('click', async e => {
   await loadTodo(); pollSys(); setTimeout(() => { if (VIEW === 'todo') loadTodo(); }, 7000);
 });
 $('#splitModal').addEventListener('click', e => { if (e.target.id === 'splitModal') $('#splitModal').classList.remove('on'); });
+
+// ---- TODO: move to top / bottom and drag and drop
+function todoRunningHere() { return !!(SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase()); }
+function todoMoveEnd(i, where) {
+  const its = TODO.items, cur = its.findIndex(x => !x.done);
+  if (where === 'bottom') { if (i === its.length - 1) return toast('It is already at the bottom.'); return todoOp({op: 'moveto', i, to: its.length - 1, pos: 'after'}); }
+  // top = next up: right after the item Qwen is on when he is running here, otherwise before the first unfinished item
+  if (todoRunningHere() && cur >= 0) { const nxt = its.findIndex((x, k) => k > cur && !x.done); if (nxt === i) return toast('It is already next up.'); return todoOp({op: 'moveto', i, to: cur, pos: 'after'}); }
+  if (cur === i || cur < 0) return toast('It is already at the top.');
+  return todoOp({op: 'moveto', i, to: cur, pos: 'before'});
+}
+let dragI = null;
+$('#todoList').addEventListener('dragstart', e => { const li = e.target.closest && e.target.closest('li[data-i]'); if (!li || li.querySelector('[contenteditable="true"]')) return e.preventDefault(); dragI = +li.dataset.i; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragI)); });
+$('#todoList').addEventListener('dragend', () => { dragI = null; document.querySelectorAll('#todoList .dragging,#todoList .dropB,#todoList .dropA').forEach(x => x.classList.remove('dragging', 'dropB', 'dropA')); });
+$('#todoList').addEventListener('dragover', e => {
+  if (dragI == null) return; const li = e.target.closest('li[data-i]'); if (!li) return; e.preventDefault();
+  const r = li.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  document.querySelectorAll('#todoList .dropB,#todoList .dropA').forEach(x => x.classList.remove('dropB', 'dropA'));
+  li.classList.add(after ? 'dropA' : 'dropB');
+  const box = $('#todoList'), b = box.getBoundingClientRect();   // scroll the list while dragging near its edges
+  if (e.clientY < b.top + 40) box.scrollTop -= 12; else if (e.clientY > b.bottom - 40) box.scrollTop += 12;
+});
+$('#todoList').addEventListener('drop', e => {
+  const li = e.target.closest('li[data-i]'); if (dragI == null || !li) return; e.preventDefault();
+  const to = +li.dataset.i, pos = li.classList.contains('dropA') ? 'after' : 'before', i = dragI; dragI = null;
+  document.querySelectorAll('#todoList .dragging,#todoList .dropB,#todoList .dropA').forEach(x => x.classList.remove('dragging', 'dropB', 'dropA'));
+  if (to === i || (pos === 'before' && to === i + 1) || (pos === 'after' && to === i - 1)) return;
+  todoOp({op: 'moveto', i, to, pos});
+});
 // "> Needs you: why | Try: a | Try: b" = Qwen found the item does not fit the project and suggests other wording.
 function needsParse(n) {
   const m = /^>\s*Needs you:\s*(.*)$/i.exec(n || ''); if (!m) return null;
@@ -2034,6 +2070,7 @@ $('#todoList').addEventListener('click', async e => {
     return;
   }
   if (act === 'up' || act === 'down') return todoOp({op: 'move', i, dir: act});
+  if (act === 'top' || act === 'bottom') return todoMoveEnd(i, act);
   if (act === 'here') return restartQwen(TODO.items[i].text);
   if (act === 'split') { const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase(); return openSplit(i, !!running && i === curIdxOf()); }
   if (act === 'delete') { if (confirm('Delete this item?\n\n' + TODO.items[i].text.slice(0, 200))) todoOp({op: 'delete', i}); return; }
