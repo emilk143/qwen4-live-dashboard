@@ -90,6 +90,7 @@ class Project:
         self.feed = []          # recent log lines: {t, kind, text}
         self.rounds = []        # parsed rounds
         self.run_state = "unknown"
+        self.run_started = None
         self.goal = None        # goal mode: {cycle, max, checks, passing, added, phase: reviewing|planning|working|reached|limit|stopped, since}
         self.last_marker = ""
         self.last_marker_ts = None
@@ -176,6 +177,7 @@ class Project:
             r = self.rounds[-1] if self.rounds else None
             if s.startswith("=== Run started"):
                 self.run_state = "running"
+                self.run_started = ts
                 self.goal = None
             elif s.startswith("=== Run ended") or s.startswith("STOPPED") or s.startswith("All TODO items"):
                 self.run_state = "ended"
@@ -656,6 +658,25 @@ def log_watcher():
 
 
 # ------------------------------------------------------------------ state
+_gcache = {}
+
+
+def goal_status(p):
+    """goal.status() for this project, cached until GOAL.md, TODO.md or the current item changes."""
+    R = p.rounds[-1] if p.rounds else None
+    cur = R["item"] if R and R["result"] == "running" and p.run_state == "running" else None
+    try:
+        key = (os.path.getmtime(os.path.join(p.path, "GOAL.md")), os.path.getmtime(os.path.join(p.path, "TODO.md")), cur)
+    except OSError:
+        return goal.read(p.path)
+    c = _gcache.get(p.path)
+    if c and c[0] == key:
+        return c[1]
+    st = goal.status(p.path, cur)
+    _gcache[p.path] = (key, st)
+    return st
+
+
 def goal_view(p):
     """Goal mode as the loop reports it, plus how many GOAL.md checks are ticked (before the first review result)."""
     g = dict(p.goal) if p.goal else None
@@ -666,6 +687,20 @@ def goal_view(p):
         except Exception:  # noqa: BLE001
             pass
     return g
+
+
+def goal_brief(p):
+    """A short goal checklist for Live and Talk (only when the project has a goal)."""
+    try:
+        g = goal_status(p)
+    except Exception:  # noqa: BLE001
+        return None
+    if not g.get("exists") or not g.get("checks"):
+        return None
+    return {"on": g["settings"].get("goal_mode") == "on", "goal": g["goal"][:300], "working": g.get("working"),
+            "passing": g.get("passing"), "checks": [{"text": c["text"], "state": c.get("state"), "done": c["done"],
+                                                     "items": len(c.get("items") or []), "items_done": sum(1 for x in c.get("items") or [] if x["done"])}
+                                                    for c in g["checks"]]}
 
 
 def state(p):
@@ -690,7 +725,7 @@ def state(p):
             last_lesson = max(nums, key=lambda x: int(x[0]))
             last_lesson = "%s. %s" % last_lesson
     return {"project": p.path, "name": p.name, "projects": list_projects(), "todo": p.todo(), "rounds": rounds,
-            "current": cur, "run_state": p.run_state, "goal": goal_view(p), "log_age": log_age, "feed": feed, "plan": plan,
+            "current": cur, "run_state": p.run_state, "goal": goal_view(p), "goalst": goal_brief(p), "log_age": log_age, "feed": feed, "plan": plan,
             "retry_note": retry, "last_lesson": last_lesson, "lesson_count": len(re.findall(r"(?m)^\s*\d+\.\s", lessons or "")),
             "llama": llama_status(), "model": control.cached("model", 10, control.model_view), "version": settings.version(), "assistant": settings.assistant_name(), "snap": {k: v for k, v in p.snap.items() if k != "log"}, "now": time.time(),
             "server_started": STARTED,
@@ -984,7 +1019,8 @@ class H(BaseHTTPRequestHandler):
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": str(e)})
             if u.path == "/api/goal":
-                return self.send(200, goal.read(p.path))
+                return self.send(200, dict(goal_status(p), live=goal_view(p), run_started=p.run_started,
+                                           loop_here=p.run_state == "running"))
             if u.path == "/api/progress":
                 sl = slug(p.path)
                 d = os.path.join(progress.ROOT, sl)
@@ -1326,6 +1362,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": False, "msg": "Qwen could not answer: %s" % e})
         if u.path == "/api/goal":
             try:
+                if "mode" in body:   # the big on/off switch: saves at once, keeps the goal and checks
+                    if not goal.set_mode(p.path, body["mode"] in (True, "on"), control.BACKUPS):
+                        return self.send(200, {"ok": False, "msg": "Write a goal and at least one check first."})
+                    on = body["mode"] in (True, "on")
+                    return self.send(200, {"ok": True, "msg": "Goal mode is on. When the TODO list runs out, Qwen keeps going until every check passes." if on
+                                           else "Goal mode is off. Qwen stops when the TODO list is done (a goal review that already started finishes first)."})
                 goal.write(p.path, body.get("goal", ""), body.get("checks") or [], body.get("settings") or {}, control.BACKUPS)
                 return self.send(200, {"ok": True, "msg": "Goal saved."})
             except Exception as e:  # noqa: BLE001

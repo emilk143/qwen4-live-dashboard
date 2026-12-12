@@ -14,6 +14,11 @@ Update with `update.ps1` (or the Update button on the Control tab).
 - Goal mode is easy to see: a goal pill and Live banner (review N of up to M, checks passing), a gold face state,
   a tab-title prefix, review output in Watch, a Talk message and spoken line, goal-cycle labels on items, and
   notifications when the goal review starts, reports, and when the goal is reached.
+- Rebuilt Goal tab: a big on/off switch that saves at once, the goal with a progress bar and stats, a checklist
+  showing each check's state (passes, being worked on, items done and waiting for the next review, planned, not yet)
+  with the latest review note and the items that serve it, filters, review history, limits, and the editor folded
+  away. A short goal checklist also shows on Live and Talk. Progress pictures follow the newest render.
+- The header wraps instead of scrolling sideways (no more grey scroll bar), and the goal pill is shorter.
 
 ## [1.8.0] - 2026-12-12
 

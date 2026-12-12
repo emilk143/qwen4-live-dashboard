@@ -163,3 +163,117 @@ def suggest(project, user="the user"):
     goals = [m.strip() for m in re.findall(r"^\s*GOAL:\s*(.+)$", out, re.M)][:4]
     checks = [re.sub(r"^\s*(?:- \[[ xX]\]\s*|[-*]\s+|\d+[.)]\s+)", "", m).strip() for m in re.findall(r"^\s*CHECK:\s*(.+)$", out, re.M)]
     return {"goals": goals, "checks": [c for c in checks if c][:16], "secs": round(time.time() - t0, 1)}
+
+
+# ------------------------------------------------------------------ live status: which check each goal-cycle item serves
+_STOP = set("""the a an and or of to in on at for with from by is are be it its as that this each every all any per new add adds make
+makes use uses using can when then than so via into onto out up has have not no yes plus also only one two own
+file files line lines function code test tests verify check checks pass passes print prints run runs game player screen
+main py ps1 python""".split())
+
+
+def _toks(t):
+    out = set()
+    for w in re.findall(r"[a-z0-9]+", (t or "").lower()):
+        if w in _STOP or (len(w) < 3 and not w.isdigit()):
+            continue
+        out.add(w[:-1] if len(w) > 4 and w.endswith("s") else w)
+    return out
+
+
+def match_check(checks, text):
+    """Index of the goal check this TODO item most likely works towards, or None."""
+    import math
+    tk = [_toks(c["text"]) for c in checks]
+    df = {}
+    for s in tk:
+        for w in s:
+            df[w] = df.get(w, 0) + 1
+    it = _toks(text)
+    head = _toks(" ".join(re.split(r"[:;]|\. ", text or "")[0].split()[:14]))   # what the item says it does, first
+    m = re.search(r"\bgoal check #?(\d+)\b", (text or "").lower())
+    if m and 1 <= int(m.group(1)) <= len(checks):
+        return int(m.group(1)) - 1
+    best, bi = 0.0, None
+    for i, s in enumerate(tk):
+        if not s:
+            continue
+        w = lambda x: math.log(1 + len(checks) / df.get(x, 1))
+        sc = (sum(w(x) for x in s & it) + sum(w(x) for x in s & head)) / sum(w(x) for x in s)
+        if sc > best:
+            best, bi = sc, i
+    return bi if best >= 0.2 else None
+
+
+def _note(n):
+    m = re.match(r"^(.*?):\s*(PASS|NOT YET|FAIL)\s*-\s*(.*)$", n or "")
+    if not m:
+        return {"when": "", "verdict": "", "text": n or ""}
+    txt = re.sub(r"^(PASS|FAIL|NOT YET)\s*[-:]\s*", "", m.group(3).strip())
+    return {"when": m.group(1).strip(), "verdict": "pass" if m.group(2) == "PASS" else "fail", "text": txt}
+
+
+def status(project, current_item=None):
+    """GOAL.md plus the goal cycles in TODO.md: per check its state (pass / working / ready / planned / notyet),
+    the items that serve it in the latest cycle, the latest review note, and a history of review cycles."""
+    g = read(project)
+    try:
+        with open(os.path.join(project, "TODO.md"), encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    cycles, cur = [], None
+    for l in lines:
+        m = re.match(r"^##\s*Goal cycle (\d+)\s*\((.*?),\s*(\d+) of (\d+) checks pass\)", l)
+        if m:
+            cur = {"n": int(m.group(1)), "when": m.group(2), "passing": int(m.group(3)), "checks": int(m.group(4)), "items": []}
+            cycles.append(cur)
+            continue
+        if l.startswith("#"):
+            cur = None
+            continue
+        m = re.match(r"^\s*- \[([ xX])\]\s*(.+)$", l)
+        if m and cur is not None:
+            cur["items"].append({"done": m.group(1) != " ", "text": m.group(2).strip()})
+    ck = g["checks"]
+    for c in ck:
+        c["review"] = _note(c.get("note"))
+        c["items"] = []
+    key = (current_item or "").replace("...", "").strip()[:60]
+    if cycles:
+        for it in cycles[-1]["items"]:
+            i = match_check(ck, it["text"])
+            it["check"] = i
+            it["current"] = bool(key) and not it["done"] and it["text"].startswith(key)
+            if i is not None:
+                ck[i]["items"].append(it)
+    working = None
+    for i, c in enumerate(ck):
+        its = c["items"]
+        if c["done"]:
+            c["state"] = "pass"
+        elif any(x.get("current") for x in its):
+            c["state"], working = "working", i
+        elif its and all(x["done"] for x in its):
+            c["state"] = "ready"
+        elif its:
+            c["state"] = "planned"
+        else:
+            c["state"] = "notyet"
+    for cy in cycles:
+        cy["done"] = sum(1 for x in cy["items"] if x["done"])
+        cy["total"] = len(cy["items"])
+        if cy is not cycles[-1]:
+            cy.pop("items")
+    g["cycles"] = cycles
+    g["working"] = working
+    g["passing"] = sum(1 for c in ck if c["done"])
+    return g
+
+
+def set_mode(project, on, backups_dir):
+    """Turns goal mode on or off without touching the goal text or checks."""
+    g = read(project)
+    if not g["exists"]:
+        return False
+    return write(project, g["goal"], [c["text"] for c in g["checks"]], {"goal_mode": "on" if on else "off"}, backups_dir)
