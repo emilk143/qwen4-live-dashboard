@@ -1429,6 +1429,7 @@ async function loadPlay() {
     if (x.kind === 'web') btn = `<button class="primary" data-play="${esc(x.id)}">▶ Play here</button><button data-newtab="${esc(x.id)}">Open in new tab</button>`;
     else if (x.kind === 'buildweb') btn = B.state === 'building' ? `<button disabled>Building… ${Math.round(Date.now() / 1000 - B.started)}s</button>` :
       `<button data-launch="pygbag">⚙ Build last saved version</button><button data-launch="pygbag" data-wip="1">⚙ Build work in progress</button>`;
+    else if (x.kind === 'needasync') btn = `<button data-asktodo="${esc(x.id)}">🧠 Ask Qwen to make it browser-ready</button>`;
     else if (x.kind === 'npm') btn = `<button class="primary" data-launch="${esc(x.id)}">▶ Start it</button>` + (x.url ? `<button data-url="${esc(x.url)}">Show it here</button>` : '');
     else btn = `<button class="primary" data-launch="${esc(x.id)}" ${x.ok === false ? 'disabled' : ''}>▶ Start</button>`;
     const age = x.built ? `<div class="small">Built ${when(x.built)}${x.stale ? ' · <span style="color:#f2b84b">older than Qwen\'s latest change</span>' : ''}</div>` : '';
@@ -1451,6 +1452,12 @@ $('#playOpts').addEventListener('click', async e => {
   const t = e.target, d = t.dataset;
   if (d.play) { const x = PLAY.options.find(o => o.id === d.play); return startPlay(playSrc(d.play), x ? x.label : 'Game'); }
   if (d.newtab) return window.open(playSrc(d.newtab), '_blank');
+  if (d.asktodo) {
+    const x = PLAY.options.find(o => o.id === d.asktodo);
+    if (!x || !confirm('Add this item to the end of the TODO list?\n\n' + x.todo)) return;
+    if (!TODO) await loadTodo();
+    await todoOp({op: 'add', text: x.todo}); return toast('Added to the TODO list. Qwen does it after the items before it.', 7000);
+  }
   if (d.url) return startPlay(d.url, d.url);
   if (d.launch) {
     const r = await post('/api/play', {id: d.launch, wip: !!d.wip});

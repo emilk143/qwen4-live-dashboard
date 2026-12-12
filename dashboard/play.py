@@ -69,6 +69,39 @@ def uses_pygame(project, entry):
     return False
 
 
+def find_entry(project):
+    """(file, module): a start file in the project folder, else a package's main.py / __main__.py / game.py that uses
+    pygame (run as 'python -m package.main' so its 'from package import ...' lines work)."""
+    for e in ENTRIES:
+        if os.path.isfile(os.path.join(project, e)):
+            return e, None
+    try:
+        for d in sorted(os.scandir(project), key=lambda e: e.name):
+            if not d.is_dir() or d.name.startswith((".", "_")) or d.name in ("build", "dist", "node_modules", "venv", ".venv"):
+                continue
+            for f in ("main.py", "__main__.py", "game.py"):
+                fp = os.path.join(d.path, f)
+                if os.path.isfile(fp):
+                    with open(fp, encoding="utf-8", errors="replace") as fh:
+                        if re.search(r"^\s*(import|from)\s+pygame", fh.read(200000), re.M):
+                            pkg = os.path.isfile(os.path.join(d.path, "__init__.py"))
+                            mod = (d.name if f == "__main__.py" else d.name + "." + f[:-3]) if pkg else None
+                            return d.name + "/" + f, mod
+    except OSError:
+        pass
+    return None, None
+
+
+def is_async(project, entry):
+    """pygbag needs the game loop to hand control back to the browser (async def main ... await asyncio.sleep(0))."""
+    try:
+        with open(os.path.join(project, entry), encoding="utf-8", errors="replace") as fh:
+            t = fh.read(400000)
+        return bool(re.search(r"async\s+def\s+main\b", t) and "await asyncio.sleep" in t)
+    except OSError:
+        return False
+
+
 def pygbag_args(project):
     """Reads the pygbag options (size, title, template) from a run_pygbag .cmd/.bat in the project, if there is one."""
     for fn in ("run_pygbag.cmd", "run_pygbag.bat", "build_web.cmd", "build_web.bat"):
@@ -96,8 +129,9 @@ def options(project, cfg):
     """Every way this project can be played, best first."""
     out = []
     lc = last_commit(project)
-    entry = next((e for e in ENTRIES if os.path.isfile(os.path.join(project, e))), None)
+    entry, module = find_entry(project)
     pg = bool(entry) and uses_pygame(project, entry)
+    web_ok = pg and (module is None and entry in ENTRIES or is_async(project, entry))
     b = builds.get(slug(project), {})
     fr = fresh_root(project)
     if os.path.isfile(os.path.join(fr, "index.html")):
@@ -134,9 +168,18 @@ def options(project, cfg):
         except Exception:  # noqa: BLE001
             pass
     if entry:
-        out.append({"id": "desktop", "kind": "desktop", "label": "Play on the desktop (python %s)" % entry, "entry": entry,
-                    "note": "Opens in its own window, like a normal game."})
-        if pg:
+        out.append({"id": "desktop", "kind": "desktop", "label": "Play on the desktop (python %s)" % ("-m " + module if module else entry),
+                    "entry": entry, "module": module, "note": "Opens in its own window, like a normal game."})
+        if pg and not web_ok:
+            out.append({"id": "pygbag-need", "kind": "needasync", "label": "Browser version: not possible yet",
+                        "todo": "Make the game playable in the browser with pygbag: add a main.py in the project folder that "
+                                "starts the game, and turn the game loop into 'async def main()' with 'await asyncio.sleep(0)' "
+                                "once per frame (keep the desktop version working). Check: python main.py still opens the game, "
+                                "and all tests pass.",
+                        "note": "To play inside the dashboard, the game loop has to hand control back to the browser every frame "
+                                "(async, the way pygbag needs it). This game doesn't do that yet. Play it on the desktop, or ask Qwen "
+                                "to make it browser-ready."})
+        if pg and web_ok:
             out.append({"id": "pygbag", "kind": "buildweb", "label": "Make a fresh browser version",
                         "building": b.get("state") == "building",
                         "note": "Packs the game for the browser in a few seconds, from a copy, without touching the project. "
@@ -278,7 +321,8 @@ def build_web(project, note, wip=False):
 def launch(project, opt, cfg):
     kind = opt.get("kind")
     if kind == "desktop":
-        subprocess.Popen(["cmd", "/c", os.path.join(settings.SCRIPTS, "play-game.bat"), project, opt["entry"]], creationflags=NEW_CONSOLE)
+        args = ["-m", opt["module"]] if opt.get("module") else [opt["entry"]]
+        subprocess.Popen(["cmd", "/c", os.path.join(settings.SCRIPTS, "play-game.bat"), project] + args, creationflags=NEW_CONSOLE)
     elif kind == "npm":
         subprocess.Popen(["cmd", "/k", "npm run " + opt["script"]], cwd=project, creationflags=NEW_CONSOLE)
     elif kind == "exe":

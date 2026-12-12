@@ -4,7 +4,13 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.8.1] - 2026-12-12
+## [1.8.2] - unreleased
+
+- Play finds games whose start file is inside a package (<package>/main.py, __main__.py or game.py that uses pygame)
+  and runs them as `python -m package.main`, so their `from package import ...` lines work.
+- The browser version is only offered for games whose loop is async (what pygbag needs). Other pygame games get a
+  "Browser version: not possible yet" card with a button that adds a ready TODO item to make the game browser-ready.
+ - 2026-12-12
 
 - Tidier new tasks: command words like "add a task:" or "todo:" are removed, a "Check:" line or a wrapped sentence
   stays with its task, and a numbered list becomes one task per number. Used by the TODO Add box, Talk, Suggest
