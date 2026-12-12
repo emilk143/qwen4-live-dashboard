@@ -1525,11 +1525,38 @@ async function loadTodo() {
 const curIdxOf = () => TODO.items.findIndex(i => !i.done);
 // Suggests how to split a job: numbered parts, then "Also/Then/Next..." sentences, then every sentence, then ";" / "and also".
 // Sentences that only say how to test (Run/Verify/Confirm...) are added to every part.
+// ---- tidy new tasks: drop "add a task:" words, keep each step's "Check:" with it, one item per number in a numbered list
+const CMD_PREFIX = /^\s*(?:(?:please\s+)?(?:add|put|make|create)\s+(?:this\s+|that\s+)?(?:a\s+)?(?:new\s+)?(?:task|item|todo|to-do)s?(?:\s+(?:to|on)\s+(?:the|my)\s+(?:todo|to-do)?\s*list)?|new\s+(?:task|item|todo)|todo|to-do)\s*[:,.\-–]\s*/i;
+function stripCmd(t) { t = String(t || '').trim(); let p; do { p = t; t = t.replace(CMD_PREFIX, '').trim(); } while (t !== p); return t; }
+const LIST_MARK = /^\s*(?:- \[[ xX]\]\s*|[-*•]\s+|\(?\d{1,2}[.)]\s+)/;
+const CONT_RE = /^(?:(?:[Cc]hecks?|CHECK|[Vv]erify|[Tt]ests?|[Dd]one when|[Ee]xpected|[Aa]cceptance)\s*:|[a-z(])/;
+function tidyParts(lines) {
+  const raw = [].concat(...(lines || []).map(x => String(x).replace(/\r/g, '').split('\n')));
+  const anyMarked = raw.some(l => LIST_MARK.test(l)), out = [];
+  for (const l0 of raw) {
+    const marked = LIST_MARK.test(l0); let l = l0.replace(LIST_MARK, '').trim();
+    const cmd = CMD_PREFIX.test(l); l = stripCmd(l); if (!l) continue;
+    if (out.length && !marked && !cmd && (anyMarked || CONT_RE.test(l))) out[out.length - 1] += ' ' + l; else out.push(l);
+  }
+  return out;
+}
+// "Intro. 1. Do A. Check: x. 2. Do B. Check: stats are 3-18. 3. Do C" -> one item per number. Only 1, 2, 3... in order
+// that start a line or follow a sentence count as numbers, so "3-18." or "v2." never split a step.
+function numberedParts(text) {
+  const re = /(?<=^|\n|[.!?:;)]\s|\s\s)\(?(\d{1,2})[.)]\s+/g, marks = []; let m, want = 1;
+  while ((m = re.exec(text))) { if (+m[1] === want) { marks.push({at: m.index, body: m.index + m[0].length}); want++; } }
+  if (marks.length < 2) return null;
+  const intro = stripCmd(text.slice(0, marks[0].at)).replace(/[:\s]+$/, '');
+  const parts = marks.map((k, i) => text.slice(k.body, i + 1 < marks.length ? marks[i + 1].at : undefined).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (intro && intro.length <= 140) return parts.map(x => x + (/[.!?]$/.test(x) ? '' : '.') + ` (Part of: ${intro.replace(/[.!?]+$/, '')})`);
+  return intro ? [intro].concat(parts) : parts;
+}
 function suggestSplit(text) {
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
   const strip = t => cap(t.replace(/^(also|and also|then|next|plus|additionally|and|second(ly)?|finally|lastly)[,:]?\s+/i, '').replace(/^(i'?d like (you )?to|i would like (you )?to|i want (you )?to|can you|could you|please|let'?s( also)?|we need to|you should)\s+/i, '').trim());
-  let parts = text.split(/\s*(?:\(\d+\)|\b\d+[.)])\s+/).filter(x => x.trim());
-  if (parts.length >= 2) return parts.map(strip);
+  text = stripCmd(text);
+  const np = numberedParts(text); if (np) return np.map(x => strip(x));
+  let parts;
   const sents = text.split(/(?<=[.!?])\s+(?=[A-Z(`"'])/).map(x => x.trim()).filter(Boolean);
   const isTest = x => /^(run|verify|confirm|test|check|then run|make sure)\b|check\.ps1|smoke_test/i.test(x);
   const tests = sents.filter(isTest), work = sents.filter(x => !isTest(x));
@@ -1557,7 +1584,7 @@ function reviewItem(text) {
   return {parts, tips};
 }
 function primaryLabel() {
-  const n = $('#splitText').value.split('\n').filter(x => x.trim()).length, b = $('#splitBtns [data-sp="addmany"]');
+  const n = tidyParts($('#splitText').value.split('\n')).length, b = $('#splitBtns [data-sp="addmany"]');
   if (b) b.textContent = n > 1 ? `Add as ${n} tasks` : 'Add it';
 }
 $('#splitText').addEventListener('input', primaryLabel);
@@ -1568,8 +1595,9 @@ async function dupCheck(parts) {
   try { const r = await post('/api/dupcheck', {parts}); return r.ok ? r.dupes : []; } catch (e) { return []; }
 }
 function openAdd(text, after, qwenParts, extraTips) {
-  const R = reviewItem(text); SPLIT = {mode: 'add', text, after};
-  if (qwenParts && qwenParts.length) { R.parts = qwenParts; R.tips = [`Qwen split this into ${qwenParts.length} task${qwenParts.length > 1 ? 's' : ''}. Check them, change anything, then add them.`]; }
+  text = stripCmd(text);
+  const R = reviewItem(text); SPLIT = {mode: 'add', text, after}; R.parts = tidyParts(R.parts);
+  if (qwenParts && qwenParts.length) { qwenParts = tidyParts(qwenParts); R.parts = qwenParts; R.tips = [`Qwen split this into ${qwenParts.length} task${qwenParts.length > 1 ? 's' : ''}. Check them, change anything, then add them.`]; }
   if (extraTips && extraTips.length) R.tips = extraTips.concat(R.tips);
   $('#splitHead').textContent = '✚ Check this new item before it goes to Qwen';
   $('#splitTips').innerHTML = R.tips.map(t => `<li>${esc(t)}</li>`).join('');
@@ -1581,6 +1609,7 @@ function openAdd(text, after, qwenParts, extraTips) {
   primaryLabel(); $('#splitModal').classList.add('on'); $('#splitText').focus();
 }
 async function addNew(text, after) {
+  text = stripCmd(text); if (!text) return toast('Type the job first.');
   if (!$('#checkItems').checked) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
   const R = reviewItem(text), dt = dupTips(await dupCheck(R.parts.length > 1 ? R.parts : [text]));
   if (R.parts.length < 2 && !R.tips.length && !dt.length) return todoOp(after == null ? {op: 'add', text} : {op: 'add', text, after});
@@ -1609,13 +1638,13 @@ $('#splitBtns').addEventListener('click', async e => {
     const r = await post('/api/breakdown', {text: SPLIT.text});
     b.disabled = false; b.textContent = '🧠 Ask Qwen again';
     if (!r.ok || !r.parts.length) return toast(r.msg || 'Qwen gave no tasks back. Try again, or edit the lines yourself.', 9000);
-    $('#splitText').value = r.parts.join('\n'); primaryLabel();
+    r.parts = tidyParts(r.parts); $('#splitText').value = r.parts.join('\n'); primaryLabel();
     const dt = dupTips(await dupCheck(r.parts));
     if (dt.length) $('#splitTips').innerHTML = dt.map(t => `<li>${esc(t)}</li>`).join('') + $('#splitTips').innerHTML;
     toast(`Qwen suggested ${r.parts.length} task${r.parts.length > 1 ? 's' : ''} (${r.secs}s). Edit them if you like.`);
     return;
   }
-  const parts = $('#splitText').value.split('\n').map(x => x.trim()).filter(Boolean);
+  const parts = tidyParts($('#splitText').value.split('\n'));
   if (k === 'asis' || k === 'addmany') {
     const b = k === 'asis' ? {op: 'add', text: SPLIT.text} : {op: 'addmany', parts};
     if (!b.text && !(b.parts || []).length) return toast('Nothing to add.');
@@ -2125,7 +2154,7 @@ async function talkToTasks(text) {
   text = (text || '').trim();
   if (!text) { const last = [...document.querySelectorAll('#chat .me')].pop(); text = last ? last.textContent.trim() : ''; }
   if (!text) return toast('Type or say the job first, then press 📋 Make TODO tasks.');
-  text = text.replace(TASK_RE, '').trim() || text;
+  text = stripCmd(text.replace(TASK_RE, '')) || text;
   addMsg('me', '📋 ' + text); $('#chatIn').value = '';
   const w = addMsg('sys', SYS && SYS.loop ? 'Qwen is breaking that into tasks (its coding pauses for a few seconds)…' : 'Qwen is breaking that into tasks…');
   let r;

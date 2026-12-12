@@ -837,7 +837,9 @@ BREAKDOWN_PROMPT = (
     "testable change that touches only a few files. Rules: 1 to 6 items, in the order they should be done; each item starts "
     "with a verb; name the screen, file or feature it is about when you can; end each item with how to tell it works "
     "(what should be visible or which test passes); keep exactly what {user} asked for, add nothing new; if the request is "
-    "already small, return it as one item. Reply with the items only, one per line, no numbering, no other text.")
+    "already small, return it as one item; if the request is already a numbered list, keep one item per number, "
+    "each with its own check. Reply with the items only, one item per line with its check on that same line, "
+    "no numbering, no headings, no other text.")
 
 
 def breakdown(p, text):

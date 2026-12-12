@@ -516,13 +516,42 @@ def todo_view(project):
                       for k, it in enumerate(items)]}
 
 
+CMD_PREFIX = re.compile(r"^\s*(?:(?:please\s+)?(?:add|put|make|create)\s+(?:this\s+|that\s+)?(?:a\s+)?(?:new\s+)?(?:task|item|todo|to-do)s?"
+                        r"(?:\s+(?:to|on)\s+(?:the|my)\s+(?:todo|to-do)?\s*list)?|new\s+(?:task|item|todo)|todo|to-do)\s*[:,.\-\u2013]\s*", re.I)
+LIST_MARK = re.compile(r"^\s*(?:- \[[ xX]\]\s*|[-*\u2022]\s+|\(?\d{1,2}[.)]\s+)")
+# a line that continues the task above it: its check, or a sentence that wrapped onto a new line
+CONT = re.compile(r"^(?:(?i:check|checks|verify|test|tests|done when|expected|acceptance)\s*:|[a-z(])")
+
+
+def strip_cmd(t):
+    """'add a task: Add X' -> 'Add X' (also 'todo:', 'new task -' ...)."""
+    prev = None
+    t = str(t or "").strip()
+    while prev != t:
+        prev, t = t, CMD_PREFIX.sub("", t).strip()
+    return t
+
+
 def clean_parts(parts):
-    out = []
+    """One TODO item per part. Lines that continue the previous one (a 'Check:' line, a wrapped sentence, or any
+    unnumbered line inside a numbered list) are joined back on, and command words like 'add a task:' are removed."""
+    raw = []
     for x in parts or []:
-        x = re.sub(r"^\s*(?:- \[[ xX]\]\s*|[-*\u2022]\s+|\d+[.)]\s+)", "", str(x).replace("\r", " ").replace("\n", " ")).strip()
-        if x:
-            out.append(x)
-    return out
+        raw += str(x).replace("\r", "").split("\n")
+    any_marked = any(LIST_MARK.match(l) for l in raw)
+    out = []
+    for l0 in raw:
+        marked = bool(LIST_MARK.match(l0))
+        l = LIST_MARK.sub("", l0, count=1).strip()
+        cmd = bool(CMD_PREFIX.match(l))
+        l = strip_cmd(l)
+        if not l:
+            continue
+        if out and not marked and not cmd and (any_marked or CONT.match(l)):
+            out[-1] += " " + l
+        else:
+            out.append(l)
+    return [y for y in (strip_cmd(x) for x in out) if y]
 
 
 def split_item(project, text, parts):
@@ -582,6 +611,8 @@ def edit_todo(project, op, body):
     before = first_open(items)
     k = body.get("i")
     text = (body.get("text") or "").replace("\r", " ").replace("\n", " ").strip()
+    if op == "add":
+        text = strip_cmd(text)
     if k is not None and not (0 <= k < len(items)):
         return False, "That item no longer exists."
     new = list(lines)
