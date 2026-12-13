@@ -888,6 +888,23 @@ def dupcheck(p, parts):
     return out
 
 
+_speaker = {"id": None, "t": 0.0}
+
+
+def speaker_lease(body):
+    """Only one open dashboard (tab or device) talks: the last one used. Holders renew every 4 s; a lease is
+    free after 12 s without renewal (a visible tab may take it) or 60 s (any tab may)."""
+    tid, now = str(body.get("id") or "")[:40], time.time()
+    if body.get("release"):
+        if _speaker["id"] == tid:
+            _speaker.update(id=None, t=0.0)
+        return {"speaker": _speaker["id"]}
+    age = now - _speaker["t"]
+    if tid and (body.get("force") or _speaker["id"] in (None, tid) or (age > 12 and body.get("visible")) or age > 60):
+        _speaker.update(id=tid, t=now)
+    return {"speaker": _speaker["id"]}
+
+
 def chat_messages(p, message, history):
     u, a = settings.user_name(), settings.assistant_name()
     sysmsg = ("You are %s, a local AI coder running on this PC. An automatic TODO loop gives you one item at a time from "
@@ -1247,6 +1264,8 @@ class H(BaseHTTPRequestHandler):
             except OSError as e:
                 rel, msg = None, str(e)
             return self.send(200, {"ok": bool(rel), "rel": rel, "msg": msg})
+        if u.path == "/api/speaker":
+            return self.send(200, speaker_lease(body))
         if u.path == "/api/names":
             return self.send(200, settings.save_names(body))
         if u.path == "/api/stt":

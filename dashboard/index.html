@@ -2372,18 +2372,26 @@ function queueSpeak(text) {
 function speak(text) { stopSpeech(); queueSpeak(text); }
 const speakAwait = text => new Promise(res => { queueSpeak(text); speakChain = speakChain.then(res, res); });
 
-// Only one open dashboard tab speaks the automatic updates and narration (the one you used last)
+// Only one open dashboard speaks (the one you used last), across tabs AND devices (PC + phone): the server keeps
+// a short lease. A hidden tab never takes over from another while the lease is fresh.
 const TAB_ID = Math.random().toString(36).slice(2);
-function claimSpeaker() { localStorage.setItem('qwen-speaker', JSON.stringify({id: TAB_ID, t: Date.now()})); }
-function isSpeaker() {
-  try { const o = JSON.parse(localStorage.getItem('qwen-speaker') || 'null'); return !o || o.id === TAB_ID || Date.now() - o.t > 15000; } catch (e) { return true; }
+let SPK_MINE = !document.hidden;
+async function claimSpeaker(force = true) {
+  if (force) SPK_MINE = true;
+  try {
+    const d = await post('/api/speaker', {id: TAB_ID, force: !!force, visible: !document.hidden});
+    const was = SPK_MINE; SPK_MINE = d.speaker === TAB_ID;
+    if (was && !SPK_MINE) stopSpeech();
+  } catch (e) {}
+  const n = document.getElementById('speakerNote'); if (n) n.textContent = SPK_MINE ? '' : '(another dashboard is doing the talking)';
 }
-setInterval(() => { if (isSpeaker()) claimSpeaker(); const n = document.getElementById('speakerNote'); if (n) n.textContent = isSpeaker() ? '' : '(another dashboard tab is doing the talking)'; }, 4000);
-addEventListener('focus', claimSpeaker);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) claimSpeaker(); });
-addEventListener('storage', e => { if (e.key === 'qwen-speaker' && !isSpeaker()) stopSpeech(); });
-addEventListener('beforeunload', () => { try { const o = JSON.parse(localStorage.getItem('qwen-speaker') || 'null'); if (o && o.id === TAB_ID) localStorage.removeItem('qwen-speaker'); } catch (e) {} });
-if (!document.hidden) claimSpeaker();
+function isSpeaker() { return SPK_MINE; }
+setInterval(() => claimSpeaker(false), 4000);
+addEventListener('focus', () => claimSpeaker(true));
+addEventListener('pointerdown', () => { if (!SPK_MINE) claimSpeaker(true); }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) claimSpeaker(true); });
+addEventListener('beforeunload', () => { try { navigator.sendBeacon('/api/speaker', JSON.stringify({id: TAB_ID, release: true})); } catch (e) {} });
+claimSpeaker(!document.hidden);
 const shortItem = t => { t = (t || '').replace(/`/g, ''); const m = t.match(/^([^:(.]{6,80})[:(.]/); return (m ? m[1] : t.slice(0, 80)).trim(); };
 
 // ---- spoken updates on loop events

@@ -25,6 +25,8 @@ Refine & Polish packs
   hear it. An optional offline "Listen for <name>" wake word keeps the mic open and answers when you say the name
   (small mishearings are allowed).
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
+- Fixed: with the dashboard open in several tabs or devices, replies could be spoken twice. Now only the dashboard
+  used last speaks.
 - Fixed: long text on the Live tab could widen a column or make the page jump while it updated.
 - Fixed: plans that named files by their full path (including paths with spaces) or by a bare file name in a
   subfolder were rejected as "files do not exist".
