@@ -2525,14 +2525,14 @@ function watchEvents() {
     else if (G.phase === 'working') msg = `I added ${G.added || 'some'} new item${G.added === 1 ? '' : 's'} to the TODO list for the goal checks that don't pass yet. Working on them now (goal cycle ${G.cycle}).`;
     else if (G.phase === 'reached') { msg = `Goal reached! All ${G.checks} checks pass.`; faceMood = 'happy'; moodUntil = Date.now() + 30000; }
     else if (G.phase === 'limit') msg = `Goal mode stopped at its limit with ${G.passing} of ${G.checks} checks passing. You can raise the limit in the Goal tab.`;
-    if (msg) { addMsg('sys', '🎯 ' + msg); if ($('#speakUpdates').checked && isSpeaker()) speak(msg); if (G.phase === 'reviewing' && G.cycle === 1) toast('🎯 ' + msg, 12000); return; }
+    if (msg) { addMsg('sys', '🎯 ' + msg); if ($('#speakUpdates').checked && isSpeaker()) queueSpeak(msg); /* queued: the next announcement waits instead of cutting this one off */ if (G.phase === 'reviewing' && G.cycle === 1) toast('🎯 ' + msg, 12000); return; }
   }
   if (G && G.phase === 'reviewing' && R && R.result !== 'running') return;   // the last TODO round, not news
   if (S.run_state !== 'running') msg = 'The TODO loop has stopped.';
   else if (R && R.result === 'running') msg = `Starting ${R.attempt > 1 ? 'try ' + R.attempt + ' of' : 'a new task'}: ${shortItem(R.item)}.`;
   else if (R && R.result === 'passed') { msg = `Done! ${shortItem(R.item)} passed in ${R.mins} minutes.`; faceMood = 'happy'; moodUntil = Date.now() + 25000; }
   else if (R && R.result === 'failed') { msg = `That try failed: ${(R.why || '').replace(/check\.ps1/g, 'the check')}.`; faceMood = 'sad'; moodUntil = Date.now() + 25000; }
-  if (msg) { addMsg('sys', msg); if ($('#speakUpdates').checked && isSpeaker()) speak(msg); }
+  if (msg) { addMsg('sys', msg); if ($('#speakUpdates').checked && isSpeaker()) queueSpeak(msg); /* queued: the next announcement waits instead of cutting this one off */ }
 }
 
 // ---- chat
