@@ -381,6 +381,19 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 /* Live: stable layout (long text does not widen a column or make the page jump) */
 .progrid > div,.hero > div{min-width:0}
 #v-live .card{overflow-anchor:none}
+.cfCard{display:flex;gap:10px;align-items:stretch;height:124px;box-sizing:border-box;border:1px solid #3a3157;background:linear-gradient(90deg,rgba(170,120,255,.10),rgba(170,120,255,.02));border-radius:10px;padding:8px 10px;margin:0 0 10px;font-size:13px;overflow:hidden}
+.cfCard.off{opacity:.75}
+.cfPic{flex:0 0 106px;height:106px;border-radius:8px;background:#0b0f18;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;position:relative}
+.cfPic img{width:106px;height:92px;object-fit:contain;image-rendering:pixelated;visibility:hidden}
+.cfPic .cap{font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100px;height:13px}
+.cfBody{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cfBody .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:18px}
+.cfBody .pr{color:var(--mut);font-size:12px;line-height:16px;height:32px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.cfBody .bar{margin:0;height:7px}
+.cfBody .bar i{transition:width .6s linear}
+.cfBody .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--mut)}
+.cfBody .dot.ok{background:var(--ok)}.cfBody .dot.bad{background:var(--bad,#e5484d)}.cfBody .dot.busy{background:#b88cff;animation:cfPulse 1s infinite alternate}
+@keyframes cfPulse{to{opacity:.35}}
 </style>
 </head>
 <body>
@@ -417,6 +430,16 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
         <div class="note" id="notes"></div>
       </div>
       <div>
+        <div class="cfCard off" id="cfCard" title="ComfyUI makes the pictures and sounds for the art tools">
+          <div class="cfPic"><img id="cfImg" alt=""><div class="cap" id="cfCap"></div></div>
+          <div class="cfBody">
+            <div class="ln" id="cfState"><span class="dot"></span> ComfyUI…</div>
+            <div class="ln small" id="cfWhat"></div>
+            <div class="pr" id="cfPrompt"></div>
+            <div class="bar"><i id="cfBar" style="width:0"></i></div>
+            <div class="ln small" style="display:flex;justify-content:space-between;gap:8px"><span id="cfQueue"></span><span id="cfPct"></span></div>
+          </div>
+        </div>
         <h2>Whole TODO list</h2>
         <div class="barlabel"><span id="todoLabel"></span><span id="todoPct"></span></div>
         <div class="bar done" id="todoBar"><i style="width:0"></i></div>
@@ -2969,6 +2992,63 @@ $('#wakeOn').onchange = e => {
 };
 if ($('#wakeOn').checked) wakeStart();
 
+// ---- ComfyUI generation status (Live): up/off, queue, the running job's progress, live preview / latest picture,
+// and which art tool (MCP) and asset it is for. Fixed-size card, so nothing below it moves. Hidden until ComfyUI is set up.
+let CF = null, cfImgKey = '';
+function cfTool() {
+  const f = ((S && S.feed) || []).filter(x => x.kind === 'mcp' && x.tool && !/_result$|status$|licence|gallery|list_/.test(x.tool)).slice(-1)[0];
+  if (!f) return null;
+  let name = '';
+  try { const j = JSON.parse(f.text); name = j.name || j.character || j.prompt || ''; } catch (e) { const m = (f.text || '').match(/"(?:name|character)"\s*:\s*"([^"]+)/); if (m) name = m[1]; }
+  return {tool: f.tool.replace(/^[\w-]+__/, ''), name: String(name).slice(0, 60), round: f.r};
+}
+function cfAgo(t) { if (!t) return ''; const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? Math.round(s) + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+function cfSetImg(key, src, cap) {
+  const im = $('#cfImg'); if (!im) return;
+  $('#cfCap').textContent = cap || '';
+  if (key === cfImgKey) return;
+  cfImgKey = key;
+  if (!src) { im.removeAttribute('src'); im.style.visibility = 'hidden'; return; }
+  const pre = new Image(); pre.onload = () => { if (cfImgKey === key) { im.src = src; im.style.visibility = 'visible'; } }; pre.src = src;
+}
+async function pollComfy() {
+  if (VIEW !== 'live' || document.hidden) return;
+  try { CF = await get('/api/comfy'); } catch (e) { CF = null; }
+  renderComfy();
+}
+function renderComfy() {
+  const box = $('#cfCard'); if (!box) return;
+  const c = CF, tl = cfTool(), cur = S && S.current;
+  box.style.display = c && c.configured === false ? 'none' : '';
+  if (!c || !c.up) {
+    box.classList.add('off');
+    $('#cfState').innerHTML = '<span class="dot bad"></span> ComfyUI is off' + (c && c.error ? '' : '');
+    $('#cfWhat').textContent = tl && cur && tl.round === cur.round ? `Last art tool: ${tl.tool}${tl.name ? ' · ' + tl.name : ''}` : 'Art tools need it. Start it from the Control tab.';
+    $('#cfPrompt').textContent = ''; $('#cfBar').style.width = '0'; $('#cfPct').textContent = ''; $('#cfQueue').textContent = '';
+    cfSetImg('', null, '');
+    return;
+  }
+  box.classList.remove('off');
+  const job = c.job, busy = !!job;
+  $('#cfState').innerHTML = `<span class="dot ${busy ? 'busy' : 'ok'}"></span> ComfyUI ${busy ? 'is generating' : 'is idle'}` +
+    (busy ? ` <span class="pill">${esc(job.kind)}${job.size ? ' · ' + esc(job.size) : ''}</span>` : '') + (c.ws ? '' : ' <span class="small">(no live progress)</span>');
+  $('#cfWhat').textContent = tl ? `For: ${tl.tool}${tl.name ? ' · ' + tl.name : ''}` + (cur && tl.round === cur.round ? '' : ' (earlier)') : (busy ? 'Started outside the loop' : '');
+  const p = busy ? job.prompt : (c.recent && c.recent[0] ? c.recent[0].prompt : '');
+  $('#cfPrompt').textContent = p ? (busy ? '' : 'Last: ') + p : '';
+  $('#cfPrompt').title = p || '';
+  const pct = busy && job.pct != null ? job.pct : 0;
+  $('#cfBar').style.width = pct + '%';
+  $('#cfPct').textContent = !busy ? '' : job.max ? `step ${job.value}/${job.max} · ${pct}%` : job.estimate ? `${job.elapsed} s of about ${job.estimate} s` : `${job.elapsed || 0} s`;
+  const last = (c.recent || []).find(r => r.files && r.files.length);
+  $('#cfQueue').textContent = `${c.pending ? c.pending + ' waiting' : 'nothing waiting'}` + (last ? ` · last done ${cfAgo(last.t)}` : '');
+  if (busy && c.preview_t) cfSetImg('pv' + c.preview_t, '/api/comfy/preview?t=' + c.preview_t, 'live preview');
+  else if (last) {
+    const f = last.files.find(x => x.media === 'image');
+    if (f) cfSetImg(f.subfolder + '/' + f.filename, '/api/comfy/view?' + new URLSearchParams({filename: f.filename, subfolder: f.subfolder, type: f.type}), f.filename.replace(/_\d+_\.png$/, ''));
+    else cfSetImg('', null, '🔊 ' + last.files[0].filename);
+  } else cfSetImg('', null, '');
+}
+setInterval(pollComfy, 2000); setTimeout(pollComfy, 400);
 // ---- redirect
 async function loadSteer() {
   const d = await get('/api/steer');

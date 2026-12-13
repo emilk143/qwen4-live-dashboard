@@ -29,6 +29,9 @@ Refine & Polish packs
   weekly lesson consolidation that retires lessons with no measurable benefit; a daily self-review that proposes
   rule, planner or lesson changes that wait for your approval; and training examples logged as chat JSONL. Files
   live in the data folder.
+- ComfyUI card on the Live tab (when ComfyUI is set up): up or off, the queue, the running job's progress with a live
+  preview, the latest finished picture, and which art tool call it is for. It only reads from ComfyUI (its /queue,
+  /history and websocket, at comfyui.url). Fixed height, so the page does not jump.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
 - Fixed: with the dashboard open in several tabs or devices, replies could be spoken twice. Now only the dashboard
   used last speaks.

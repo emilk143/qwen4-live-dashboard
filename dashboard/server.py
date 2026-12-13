@@ -38,6 +38,7 @@ import comfy  # noqa: E402
 import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
+import comfy_status  # noqa: E402
 _LEARN = {"mod": None, "mtime": 0}
 
 
@@ -1090,6 +1091,20 @@ class H(BaseHTTPRequestHandler):
                                        "auto": bool(CFG.get("snapshot", {}).get("enabled", False))})
             if u.path == "/api/inbox":
                 return self.send(200, inbox.listing(p.path))
+            if u.path == "/api/comfy":
+                if not (comfy.path() or (CFG.get("comfyui") or {}).get("url") or os.environ.get("COMFYUI_URL")):
+                    return self.send(200, {"up": False, "configured": False})
+                comfy_status.configure(comfy.url())
+                return self.send(200, dict(comfy_status.status(), configured=True))
+            if u.path == "/api/comfy/preview":
+                pv = comfy_status.preview()
+                return self.send(200, pv[1], pv[0]) if pv else self.send(404, {"error": "no preview"})
+            if u.path == "/api/comfy/view":
+                try:
+                    got = comfy_status.view(urllib.parse.parse_qs(u.query))
+                except Exception as e:  # noqa: BLE001
+                    return self.send(502, {"error": str(e)[:200]})
+                return self.send(200, got[1], got[0]) if got else self.send(400, {"error": "bad file"})
             if u.path == "/api/voice":
                 pd = os.path.join(settings.DATA, "voice-models", "piper")
                 try:
