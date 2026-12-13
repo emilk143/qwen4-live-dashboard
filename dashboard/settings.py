@@ -1,3 +1,4 @@
+import re
 """Settings for Qwen Live: one config.json at the repository root, shared by the dashboard and the loop scripts.
 
 On first start config.json is created from config.example.json. Missing keys fall back to DEFAULTS, so an old
@@ -155,3 +156,27 @@ def user_name():
 
 def assistant_name():
     return (CFG.get("assistant_name") or "").strip() or "Qwen"
+
+
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'-]{0,23}$")
+
+
+def save_names(body):
+    """Saves the assistant's name ("ai_name" -> assistant_name) and/or your name (user_name) to config.json."""
+    changed = {}
+    for key, cfg_key in (("ai_name", "assistant_name"), ("user_name", "user_name")):
+        if key in body:
+            v = " ".join(str(body.get(key) or "").split())
+            if v and not NAME_OK.match(v):
+                return {"ok": False, "msg": "Use a short plain name (letters, numbers, spaces, - . ' and up to 24 characters)."}
+            changed[cfg_key] = v
+    if not changed:
+        return {"ok": False, "msg": "Nothing to save."}
+    for k, v in changed.items():
+        if v:
+            CFG[k] = v
+        else:
+            CFG.pop(k, None)
+            RAW.pop(k, None)
+    save(tuple(k for k, v in changed.items() if v))
+    return {"ok": True, "ai": assistant_name(), "user": (CFG.get("user_name") or "").strip()}

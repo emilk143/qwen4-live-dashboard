@@ -62,10 +62,11 @@ def piper(name=None):
     return state["piper"]
 
 
-def stt(data):
+def stt(data, name="Qwen"):
+    name = "".join(c for c in (name or "Qwen") if c.isalnum() or c in " -'")[:24] or "Qwen"
     model = whisper()
     segs, _ = model.transcribe(io.BytesIO(data), language="en", beam_size=1, vad_filter=True,
-                               initial_prompt="Qwen, TODO, loop, pygame, commit, item, task.")
+                               initial_prompt="Hey " + name + ". " + name + ", TODO, loop, pygame, commit, item, task.")
     return " ".join(s.text.strip() for s in segs).strip()
 
 
@@ -128,9 +129,11 @@ class H(BaseHTTPRequestHandler):
         state["used"] = time.time()
         try:
             with lock:
-                if self.path == "/stt":
-                    return self.send(200, {"text": stt(data)})
-                if self.path == "/tts":
+                path, _, query = self.path.partition("?")
+                if path == "/stt":
+                    from urllib.parse import parse_qs
+                    return self.send(200, {"text": stt(data, (parse_qs(query).get("name") or ["Qwen"])[0])})
+                if path == "/tts":
                     req = json.loads(data or b"{}")
                     text = (req.get("text") or "").strip()[:1500]
                     if not text:

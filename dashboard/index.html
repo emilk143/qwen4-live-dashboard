@@ -310,6 +310,11 @@ body.goalRev #phases,body.goalRev #plan,body.goalRev #planBar,body.goalRev #time
 .talkTodo button{padding:2px 7px}
 .mic{font-size:18px;width:46px}
 .mic.rec{background:#7a1f1f;border-color:var(--bad);animation:pulse 1s infinite}
+.faceName{text-align:center;font-weight:700;font-size:17px;margin-top:2px;letter-spacing:.3px}
+.nameRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:6px 0}
+.nameRow input[type=text]{width:110px}
+#wakeState{font-size:12px}
+#wakeState.on{color:var(--ok)}
 .facesay{font-size:15px;text-align:center;margin:6px 0 10px;min-height:42px}
 
 /* 4. header fits small windows */
@@ -707,6 +712,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 <section class="view talk" id="v-talk">
   <div class="card" style="grid-row:span 3;align-self:start">
     <div id="bigFaceWrap"></div>
+    <div class="faceName" id="faceName"></div>
     <div class="facesay" id="faceSay"></div>
     <div class="btns" style="justify-content:center">
       <label class="small"><input type="checkbox" id="speakUpdates" checked> say updates out loud</label>
@@ -718,6 +724,15 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
       <span title="How fast Qwen talks">Speed <input type="range" id="voiceSpeed" min="0.6" max="1.6" step="0.05" value="1" style="width:80px;vertical-align:middle"> <span id="voiceSpeedVal">1.0×</span></span>
       <button id="voiceTest" title="Hear the chosen voice">Test</button>
       &nbsp;Mic: <select id="sttMode"><option value="whisper">Offline (Whisper)</option><option value="browser">Browser (online)</option></select>
+    </div>
+    <div class="nameRow small" data-noname="1">
+      <label title="What your coding assistant is called. It answers to it in chat and by voice.">Assistant name <input type="text" id="aiNameIn" maxlength="24" placeholder="Qwen"></label>
+      <label title="What the assistant calls you">Your name <input type="text" id="youNameIn" maxlength="24" placeholder="your name"></label>
+      <button id="nameSave">Save names</button>
+    </div>
+    <div class="nameRow small" data-noname="1">
+      <label title="Keeps the microphone open and listens (offline, on this PC) for the assistant's name. Say the name, then your question, e.g. 'Nova, how is the search box going?'"><input type="checkbox" id="wakeOn"> 👂 Listen for <b id="wakeName">Qwen</b></label>
+      <span id="wakeState"></span>
     </div>
     <h2 style="margin-top:16px">Redirect Qwen</h2>
     <textarea id="steerText" rows="4" placeholder="e.g. Don't touch main.py, put the new code in a new file instead. Or: keep the change smaller, just the decorations."></textarea>
@@ -1378,10 +1393,38 @@ $('#ghCard').addEventListener('click', async e => {
 });
 // When the dashboard page is updated on disk, offer a reload (so new features show up without hunting for Ctrl+F5)
 let PAGE_VER = null;
-let USER = 'there';
+let USER = 'there', AI = 'Qwen';
+// ---- the assistant's name (config.json "assistant_name"): shown in the UI, used by its voice and listened for by the mic
+const NO_NAME_SEL = 'pre,code,textarea,script,style,.feed,.out,#todoList,#chat,[contenteditable],[data-noname]';
+function renameNode(root) {
+  if (AI === 'Qwen' || !root) return;
+  const fix = t => t.replace(/\bQwen\b(?!['’]s? (server|model)|4| (server|Max|mode|Live))/g, AI);
+  const el = root.nodeType === 1 ? root : root.parentElement;
+  if (!el || el.closest(NO_NAME_SEL)) return;
+  if (root.nodeType === 3) { if (/\bQwen\b/.test(root.nodeValue)) root.nodeValue = fix(root.nodeValue); return; }
+  for (const a of ['placeholder', 'title', 'aria-label']) { const v = el.getAttribute && el.getAttribute(a); if (v && /\bQwen\b/.test(v)) el.setAttribute(a, fix(v)); }
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {acceptNode: n => n.nodeType === 1 && n.matches(NO_NAME_SEL) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType === 3) { if (/\bQwen\b/.test(n.nodeValue)) n.nodeValue = fix(n.nodeValue); }
+    else for (const a of ['placeholder', 'title', 'aria-label']) { const v = n.getAttribute(a); if (v && /\bQwen\b/.test(v)) n.setAttribute(a, fix(v)); }
+  }
+}
+let nameObs = null;
+function applyName() {
+  const fn = $('#faceName'); if (fn) fn.textContent = AI;
+  const wn = $('#wakeName'); if (wn) wn.textContent = AI;
+  if (document.activeElement !== $('#aiNameIn')) $('#aiNameIn').value = AI === 'Qwen' ? '' : AI;
+  if (document.activeElement !== $('#youNameIn')) $('#youNameIn').value = USER === 'there' || USER === 'the user' ? '' : USER;
+  if (AI === 'Qwen') return;
+  renameNode(document.body);
+  if (!nameObs) {
+    nameObs = new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') renameNode(m.target); else m.addedNodes.forEach(renameNode); } });
+    nameObs.observe(document.body, {childList: true, subtree: true, characterData: true});
+  }
+}
 async function checkVersion() {
   try {
-    const vv = await get('/api/version'), v = vv.v; if (vv.user) USER = vv.user;
+    const vv = await get('/api/version'), v = vv.v; if (vv.user) USER = vv.user; if (vv.ai && vv.ai !== AI) { AI = vv.ai; applyName(); } else if (!checkVersion.named) applyName(); checkVersion.named = true;
     if (PAGE_VER === null) PAGE_VER = v;
     else if (v !== PAGE_VER && !$('#updBar')) {
       const b = document.createElement('div'); b.id = 'updBar';
@@ -2273,7 +2316,7 @@ function updateFace() {
   $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' && st !== 'goal' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
   const T = S && S.todo;
   const GT = goalNow();
-  document.title = (GT ? `🎯 Goal ${GT.phase === 'working' ? 'cycle' : 'review'} ${GT.cycle}/${GT.max} · ${GT.passing != null ? GT.passing + '/' + GT.checks + ' checks · ' : ''}` : '') + `Qwen · ${({goal: 'goal review', coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
+  document.title = (GT ? `🎯 Goal ${GT.phase === 'working' ? 'cycle' : 'review'} ${GT.cycle}/${GT.max} · ${GT.passing != null ? GT.passing + '/' + GT.checks + ' checks · ' : ''}` : '') + `${AI} · ${({goal: 'goal review', coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
 }
 
 // ---- speech out: one queue for everything, so Qwen never talks over himself
@@ -2705,6 +2748,128 @@ $('#micBtn').onclick = async () => {
     rec.start(); btn.classList.add('rec'); $('#faceSay').textContent = 'Listening… click the mic again when you are done.';
   } catch (e) { toast('No microphone access: ' + e.message); }
 };
+
+$('#nameSave').onclick = async () => {
+  const d = await post('/api/names', {ai_name: $('#aiNameIn').value.trim(), user_name: $('#youNameIn').value.trim()});
+  if (!d.ok) return toast(d.msg || 'Could not save the names.');
+  const was = AI; AI = d.ai; USER = d.user || USER;
+  if (was !== AI && was !== 'Qwen') return location.reload();   // put the old name back everywhere, then the new one
+  applyName(); toast(`Saved. Your assistant is called ${AI} now.`); speak(`Hi ${USER}. From now on my name is ${AI}.`);
+};
+// ---- wake word: the mic stays open and listens (offline, Whisper on this PC) for the assistant's name. "Nova, how is it going?"
+// asks straight away; just "Nova" gets a "Yes?" and the next thing said within 8 seconds is the question.
+let wake = null;
+const normWord = w => w.toLowerCase().replace(/[^a-z0-9]/g, '');
+function lev(a, b) {
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// Index of the first word after the name in the first few words, or -1 (allows small mishearings: Nova ~ Noah)
+function nameEnd(words) {
+  const nm = AI.split(/\s+/).map(normWord).filter(Boolean), target = nm.join('');
+  if (!target) return -1;
+  const idx = words.map((w, i) => [normWord(w), i]).filter(x => x[0]);
+  // a little looser when the name is said on its own ("Nova." often comes back as "Noah.")
+  const tol = (target.length >= 6 ? 2 : target.length >= 4 ? 1 : 0) + (idx.length <= nm.length + 1 && target.length >= 4 ? 1 : 0);
+  for (let k = 0; k < Math.min(idx.length, 5); k++) {
+    const span = idx.slice(k, k + nm.length);
+    const said = span.map(x => x[0]).join('');
+    if (span.length === nm.length && said[0] === target[0] && lev(said, target) <= tol) return span[span.length - 1][1] + 1;
+  }
+  return -1;
+}
+function setWakeState(t, on) { const e = $('#wakeState'); if (e) { e.textContent = t; e.classList.toggle('on', !!on); } }
+function wavBlob(chunks, rate) {
+  const len = chunks.reduce((n, c) => n + c.length, 0), src = new Float32Array(len); let o = 0;
+  for (const c of chunks) { src.set(c, o); o += c.length; }
+  const out = 16000, n = Math.floor(len * out / rate), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const x = i * rate / out, j = Math.floor(x), f = x - j, v = (src[j] || 0) * (1 - f) + (src[j + 1] || 0) * f; pcm[i] = Math.max(-1, Math.min(1, v)) * 32767; }
+  const b = new DataView(new ArrayBuffer(44 + pcm.length * 2)), s = (p, t) => [...t].forEach((ch, i) => b.setUint8(p + i, ch.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + pcm.length * 2, true); s(8, 'WAVE'); s(12, 'fmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, out, true); b.setUint32(28, out * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, pcm.length * 2, true);
+  pcm.forEach((v, i) => b.setInt16(44 + i * 2, v, true));
+  return new Blob([b], {type: 'audio/wav'});
+}
+async function wakeHeard(text) {
+  const w = wake; if (!w || !text) return;
+  const words = text.trim().split(/\s+/), k = nameEnd(words), now = Date.now();
+  let rest = null;
+  if (k >= 0) rest = words.slice(k).join(' ').replace(/^[\s,.!?;:]+/, '');
+  else if (now < w.armedUntil) rest = text.trim();
+  if (rest === null) return;                                   // not said to the assistant
+  if (!rest.split(/\s+/).filter(x => normWord(x)).length) {
+    w.armedUntil = now + 8000; claimSpeaker(); speak('Yes?'); setWakeState('go ahead…', true); return;
+  }
+  w.armedUntil = 0; setWakeState(`listening for ${AI}`, true);
+  claimSpeaker(); ask(rest);
+}
+async function wakeSend(chunks, rate) {
+  const w = wake; if (!w) return;
+  w.busy = true; setWakeState('…', true);
+  try {
+    const r = await fetch('/api/stt', {method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: wavBlob(chunks, rate)});
+    const d = await r.json();
+    if (d.error) setWakeState('mic error: ' + d.error); else await wakeHeard(d.text || '');
+  } catch (e) { setWakeState('mic error: ' + e.message); }
+  if (wake) { wake.busy = false; if (!$('#wakeState').textContent.startsWith('go ahead') || Date.now() > wake.armedUntil) setWakeState(`listening for ${AI}`, true); }
+}
+async function wakeStart() {
+  if (wake) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(2048, 1, 1);
+    const frameMs = 2048 / ctx.sampleRate * 1000;
+    const w = wake = {stream, ctx, proc, pre: [], seg: null, quietMs: 0, loud: 0, noise: 0.008, armedUntil: 0, busy: false, hushUntil: 0};
+    proc.onaudioprocess = e => {
+      const x = new Float32Array(e.inputBuffer.getChannelData(0)); let sum = 0;
+      for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+      const rms = Math.sqrt(sum / x.length);
+      // never listen to himself or while the mic button / a reply is busy
+      const hush = speaking || (rec && rec.state === 'recording') || recog || w.busy || !isSpeaker();
+      if (hush) { w.hushUntil = Date.now() + 700; w.seg = null; w.pre = []; w.loud = 0; return; }
+      if (Date.now() < w.hushUntil) return;
+      const thr = Math.max(0.012, w.noise * 3.2);
+      if (!w.seg) {
+        if (rms < thr) w.noise = w.noise * 0.97 + rms * 0.03;
+        w.pre.push(x); if (w.pre.length * frameMs > 600) w.pre.shift();   // keep the start of the first word
+        if (rms > thr) { if (++w.loud >= 2) { w.seg = w.pre.slice(); w.pre = []; w.quietMs = 0; } } else w.loud = 0;
+        return;
+      }
+      w.seg.push(x);
+      w.quietMs = rms > thr * 0.8 ? 0 : w.quietMs + frameMs;
+      const dur = w.seg.length * frameMs;
+      if (w.quietMs >= 1000 || dur > 15000) {
+        const seg = w.seg; w.seg = null; w.loud = 0;
+        if (dur - w.quietMs > 450) wakeSend(seg, ctx.sampleRate);
+      }
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    if (ctx.state === 'suspended') {
+      setWakeState('click anywhere on the page to start listening');
+      const go = () => { ctx.resume(); setWakeState(`listening for ${AI}`, true); removeEventListener('click', go, true); };
+      addEventListener('click', go, true);
+    } else setWakeState(`listening for ${AI}`, true);
+  } catch (e) {
+    wake = null; $('#wakeOn').checked = false; localStorage.setItem('qwen-wake', '0');
+    toast('No microphone access: ' + e.message);
+  }
+}
+function wakeStop() {
+  const w = wake; wake = null; if (!w) return;
+  try { w.proc.disconnect(); w.stream.getTracks().forEach(t => t.stop()); w.ctx.close(); } catch (e) {}
+  setWakeState('');
+}
+$('#wakeOn').checked = localStorage.getItem('qwen-wake') === '1';
+$('#wakeOn').onchange = e => {
+  localStorage.setItem('qwen-wake', e.target.checked ? '1' : '0');
+  if (e.target.checked) { wakeStart(); toast(`Say "${AI}" and then your question. Everything stays on this PC (offline Whisper).`, 6000); } else wakeStop();
+};
+if ($('#wakeOn').checked) wakeStart();
 
 // ---- redirect
 async function loadSteer() {

@@ -1081,7 +1081,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"patch": patch, "files": files})
             if u.path == "/api/version":
                 return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html"))),
-                                       "user": (CFG.get("user_name") or "").strip()})
+                                       "user": (CFG.get("user_name") or "").strip(), "ai": settings.assistant_name()})
             if u.path == "/api/play":
                 return self.send(200, play.options(p.path, CFG))
             if u.path == "/api/engines":
@@ -1247,9 +1247,11 @@ class H(BaseHTTPRequestHandler):
             except OSError as e:
                 rel, msg = None, str(e)
             return self.send(200, {"ok": bool(rel), "rel": rel, "msg": msg})
+        if u.path == "/api/names":
+            return self.send(200, settings.save_names(body))
         if u.path == "/api/stt":
             try:
-                out, _ = voice_call("/stt", raw, self.headers.get("Content-Type") or "application/octet-stream")
+                out, _ = voice_call("/stt?name=" + urllib.parse.quote(settings.assistant_name()), raw, self.headers.get("Content-Type") or "application/octet-stream")
                 return self.send(200, out, "application/json")
             except Exception as e:  # noqa: BLE001
                 return self.send(503, {"error": str(e)})
