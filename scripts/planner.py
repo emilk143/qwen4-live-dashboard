@@ -445,7 +445,7 @@ def main():
         try:   # learn.py: 1-2 recipes from similar items that passed (the playbook), kept short so reading stays quick
             import learn
             learn.set_data(os.path.dirname(os.path.dirname(HIST)))
-            rec = learn.recipes_text(item)
+            rec = learn.recipes_text(item, project=a.project)
             if rec:
                 extra.append(["## How similar items were done before (they passed; reuse what fits, the code may have changed)", rec, ""])
         except Exception:  # noqa: BLE001
@@ -512,7 +512,9 @@ NEXT:
 Each one is ONE file, ONE small change and ONE check command. Prefer finishing a check that is nearly done. If a test
 failed, the first NEXT item fixes it. If every check passes, write NEXT: with nothing after it.
 Check commands run the project's own tests or check directly, e.g. python search_test.py -> SEARCH OK;
-new behaviour gets a check in a new or extended test. A new file goes in the first part: app/style.py :: new file.)
+new behaviour gets a check in a new or extended test. A new file goes in the first part: <folder>/<name> :: new file.
+Use ONLY this project's own files, folders and language (listed under PROJECT FILES): never invent a folder or package
+that is not there, and never switch the project to another language.)
 SUMMARY: <one line>"""
 
 
@@ -528,6 +530,48 @@ def read_goal(path):
         m = re.match(r"^\s+> Review [^:]*:\s*(.*)$", l)
         if sec == "checks" and m and checks: checks[-1][2] = m.group(1)[:200]
     return " ".join(goal), checks
+
+
+REVIEW_EXT = (".py", ".js", ".ts", ".gd", ".cs", ".html", ".css")
+FENCE = {".py": "python", ".js": "javascript", ".ts": "typescript", ".gd": "gdscript", ".cs": "csharp", ".html": "html", ".css": "css"}
+
+
+def project_listing(project):
+    """The project's own files (so goal items never name another project's folders) and its main language."""
+    rels = [os.path.relpath(p, project).replace("\\", "/") for p in project_files(project)]
+    rels = [r for r in rels if not r.startswith(("_scratch", "lessons")) and os.path.basename(r) != "qtest.py"]
+    src = [r for r in rels if r.endswith(REVIEW_EXT) and not re.search(r"(_test|_check|^test_|smoke_test)\w*\.py$", os.path.basename(r))]
+    kinds = sorted({os.path.splitext(r)[1] for r in src})
+    lang = ", ".join(FENCE.get(k, k) for k in kinds) or "not decided yet (no code)"
+    return ("## PROJECT FILES (this project only: %s)\n%s\nThe code is written in: %s. NEXT items change these files, or add new\n"
+            "files next to them in the same language." % (os.path.basename(project.rstrip("\\/")), "\n".join("- " + r for r in rels[:80]) or "(none yet)", lang))
+
+
+def check_next_files(ans, project):
+    """Rejects NEXT items that name a folder this project does not have, or switch the project to another language."""
+    rels = [os.path.relpath(p, project).replace("\\", "/") for p in project_files(project)]
+    dirs = {r.split("/")[0] for r in rels if "/" in r}
+    src = [r for r in rels if r.endswith(REVIEW_EXT) and not re.search(r"(_test|_check|^test_)\w*\.py$", os.path.basename(r))
+            and os.path.basename(r) not in ("qtest.py", "smoke_test.py")]
+    langs = {os.path.splitext(r)[1] for r in src}
+    langs |= {".js", ".css"} if ".html" in langs else set()
+    bad = []
+    for l in ans.splitlines():
+        m = PIECE.match(l.strip())
+        if not m:
+            continue
+        f = m.group(1).strip().strip("`").replace("\\", "/").lstrip("./")
+        if os.path.exists(os.path.join(project, f)):
+            continue
+        base, ext = os.path.basename(f), os.path.splitext(f)[1]
+        is_test = bool(re.search(r"(_test|_check|^test_)\w*\.py$", base))
+        if "/" in f and f.split("/")[0] not in dirs and langs and not is_test:
+            bad.append("%s (this project has no folder %s/)" % (f, f.split("/")[0]))
+        elif langs and ext in REVIEW_EXT + (".rb", ".lua", ".java", ".cpp", ".c", ".rs", ".go", ".tsx", ".jsx") and ext not in langs and not is_test:
+            bad.append("%s (the project is written in %s, not %s)" % (f, "/".join(sorted(langs)), ext))
+    if bad:
+        return None, "these NEXT files do not fit THIS project: %s. Use only its own files and language (see PROJECT FILES)" % "; ".join(bad[:4])
+    return "review", ""
 
 
 def check_review(ans, n):
@@ -566,7 +610,18 @@ def do_review(a, t0):
             tests.append("- %s: %s" % (r, " / ".join(x.strip().strip('"#') for x in doc)[:240]))
         else:
             code.append("### %s\n```%s\n%s\n```" % (r, os.path.splitext(r)[1].lstrip("."), src))
+    # Top-level docs (README, CHANGELOG, ...): checks about them need their text, or the review keeps asking for files
+    # that already exist.
+    docs = []
+    try:
+        for e in sorted(os.scandir(a.project), key=lambda e: e.name.lower()):
+            if e.is_file() and e.name.lower().endswith((".md", ".txt")) and e.name.upper() not in ("TODO.MD", "GOAL.MD") \
+                    and not e.name.startswith(".") and not e.name.lower().startswith("todo-run"):
+                docs.append("### %s\n```\n%s\n```" % (e.name, read(e.path)[:2500]))
+    except OSError:
+        pass
     ctx = ("## Check results (the loop just ran the project check)\n" + results + "\n\n## Test files\n" + "\n".join(tests) +
+           ("\n\n## Project documents (they exist; first 2500 characters each)\n" + "\n\n".join(docs[:8]) if docs else "") +
            "\n\n## The code as it is now\n" + "\n\n".join(code))
     if len(ctx) > a.budget * 1.4:
         extra = [["## Check results (the loop just ran the project check)", results, ""], ["## Test files", "\n".join(tests), ""]]
@@ -574,7 +629,7 @@ def do_review(a, t0):
     with open(os.path.join(a.project, ".plan-context.md"), "w", encoding="utf-8") as fh:
         fh.write("# Goal review\n" + listing + "\n\n" + ctx)
     msgs = [{"role": "system", "content": REVIEW_PROMPT},
-            {"role": "user", "content": "GOAL: " + goal + "\n\nCHECKLIST:\n" + listing + "\n\n" + ctx}]
+            {"role": "user", "content": "GOAL: " + goal + "\n\nCHECKLIST:\n" + listing + "\n\n" + project_listing(a.project) + "\n\n" + ctx}]
     status, why, ans = None, "", ""
     for attempt in range(2):
         try:
@@ -582,6 +637,8 @@ def do_review(a, t0):
         except Exception as e:  # noqa: BLE001
             why = "the model did not answer: %s" % e; break
         status, why = check_review(ans, len(checks))
+        if status:
+            status, why = check_next_files(ans, a.project)
         if os.environ.get("PLANNER_DEBUG"):
             sys.stderr.write("---- review answer %d (%s)\n%s\n" % (attempt + 1, why or status, ans))
         if status: break

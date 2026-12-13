@@ -361,8 +361,11 @@ def backfill(projects):
     return {"status": "ok", "added": n, "total": len(jlines(PLAYBOOK))}
 
 
-def recipes_for(item, n=2):
+def recipes_for(item, n=2, project=None):
     recs = jlines(PLAYBOOK)
+    if project:   # only this project's recipes: another project's files and language would mislead the planner
+        name = os.path.basename(project.rstrip("\\/"))
+        recs = [r for r in recs if r.get("project") == name]
     if not recs:
         return []
     f = planner.features(item)
@@ -381,9 +384,9 @@ def recipes_for(item, n=2):
     return [dict(r, sim=round(s, 2)) for s, r in scored[:n]]
 
 
-def recipes_text(item, n=2, limit=1400):
+def recipes_text(item, n=2, limit=1400, project=None):
     out = []
-    for r in recipes_for(item, n):
+    for r in recipes_for(item, n, project):
         how = "/".join(r["kinds"]) + (", %s min" % r["mins"] if r.get("mins") else "") + (", try %s" % r["attempts"] if r.get("attempts") else "")
         lines = ["- Item that passed (%s): %s" % (how, r["item"][:200])]
         lines += ["  " + s for s in r.get("plan", [])[:4]]
