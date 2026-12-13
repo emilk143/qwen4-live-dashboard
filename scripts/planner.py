@@ -192,7 +192,8 @@ PLAN:
 (2 to 5 steps; name real files and functions from the context; a new file is fine if you say it is new; the last step is
 always: {last_step})
 
-Rules: say ALREADY DONE only if the context shows the feature really exists. Say TOO BIG only if it needs several different
+Rules: in every step name the file and the function with its parameters (e.g. `app/search.py` `find_notes(notes, word)`),
+so the steps form a clear contract of what changes. Say ALREADY DONE only if the context shows the feature really exists. Say TOO BIG only if it needs several different
 features or more than 3 files. For new tests copy the closest existing test{qtest}. Each command must finish in
 under 30 seconds (one test file per command). Keep each step to one or two sentences."""
 
@@ -487,6 +488,8 @@ def main():
         if st == "split":
             text = text.splitlines()[0] + "\n" + "\n".join("- " + p for p in pieces)
     steps = len(re.findall(r"(?m)^\s*\d+[.)]\s", text)) if status == "plan" else 0
+    if status == "plan":
+        text = text.strip() + "\n" + plan_sections(text, item)
     if status:
         with open(os.path.join(a.project, ".plan.md"), "w", encoding="utf-8") as fh:
             fh.write(text.strip() + "\n")
@@ -599,6 +602,34 @@ def do_review(a, t0):
         with open(os.path.join(a.project, ".goal-review.md"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(out).strip() + "\n")
     print(json.dumps({"status": status or "fail", "secs": round(time.time() - t0, 1), "why": why, "checks": len(checks)}))
+
+
+def plan_sections(text, item):
+    """Adds short headed sections under the plan (each rule under its own heading, so a small-active-parameter model
+    does not drop rules): the interface contract (files and functions the steps name), standing code rules, and for
+    bug fixes a reproduce-first rule."""
+    contract = []
+    for line in re.findall(r"(?m)^\s*\d+[.)]\s+(.+)$", text):
+        line = re.split(r"(?i)done when:", line)[0]   # the check command is not part of the contract
+        files = re.findall(r"`?([\w./\\-]+\.(?:py|gd|js|ts|tsx|cs|json|md|html|css|tscn))`?", line)
+        funcs = re.findall(r"`?([A-Za-z_][\w.]*\([^)`]{0,60}\))`?", line)
+        for f in files[:2]:
+            if f.endswith(".md"):
+                continue
+            entry = f + (": " + ", ".join(dict.fromkeys(funcs[:3])) if funcs else "")
+            if entry not in contract:
+                contract.append(entry)
+    out = []
+    if contract:
+        out += ["", "## Contract (the files and functions this plan changes; leave the rest alone unless a check needs it)"]
+        out += ["- " + c for c in contract[:8]]
+    out += ["", "## Code rules",
+            "- Complete code only: no placeholders, TODO stubs, empty `pass` bodies or skipped methods. Everything you add works.",
+            "- Keep state and logic separate from drawing or UI code: logic does not draw, drawing code does not change state."]
+    if "debug" in features(item)["kinds"]:
+        out += ["", "## Bug fix",
+                "- Keep your reasoning brief. First reproduce the bug with ONE command and see it fail, then fix it, then run that same command again."]
+    return "\n".join(out) + "\n"
 
 
 def split_pieces(a, item, ctx, why):

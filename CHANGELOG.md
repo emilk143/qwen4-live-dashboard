@@ -6,6 +6,9 @@ Update with `update.ps1` (or the Update button on the Control tab).
 
 ## [1.9.1] - unreleased
 
+- Plans name the file and the function with its parameters in every step, and .plan.md gets a Contract section (the
+  files and functions the plan changes), short Code rules, and for bug fixes a reproduce-first rule.
+- New rules/code-standards.md, given to every coding task (loop.rules_file; empty leaves it out).
 - Fixed: spoken updates cut each other off ("Starting a new task" stopped "Done!" mid-sentence). They now wait in turn.
 
 ## [1.9.0] - 2026-12-13

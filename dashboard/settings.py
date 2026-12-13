@@ -42,6 +42,7 @@ DEFAULTS = {
         "max_skips": 8,
         "direct_plan": True,
         "lessons_chars": 6000,
+        "rules_file": "rules/code-standards.md",
         "max_rounds": 100,
         "plan": True,
         "learn": True,

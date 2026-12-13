@@ -428,6 +428,19 @@ function ConvertTo-PromptText([string]$t) { ($t -replace '"', "'" -replace '[\r\
 # numbered lessons, most useful first, cut to loop.lessons_chars characters (0 = leave them out). Nothing is written to
 # the user's own Cline settings or to the project.
 $LessonsChars = [int](Get-Opt 'lessons_chars' 6000)
+# loop.rules_file: an optional rules file (e.g. rules/code-standards.md) given in full before the lessons.
+$rulesFile = [string](Get-Opt 'rules_file' 'rules/code-standards.md')
+if ($rulesFile -and -not [System.IO.Path]::IsPathRooted($rulesFile)) { $rulesFile = Join-Path $root $rulesFile }
+function Get-RulesText {
+  if (-not $rulesFile -or -not (Test-Path $rulesFile)) { return '' }
+  $parts = @(); $cur = ''
+  foreach ($l in [System.IO.File]::ReadAllLines($rulesFile, [System.Text.Encoding]::UTF8)) {
+    if ($l -match '^##\s+(.+)$') { if ($cur) { $parts += $cur }; $cur = $Matches[1].Trim() + ':' }
+    elseif ($cur -and $l.Trim()) { $cur += ' ' + $l.Trim() }
+  }
+  if ($cur) { $parts += $cur }
+  return (ConvertTo-PromptText (($parts | ForEach-Object { "- $_" }) -join ' '))
+}
 function Get-LessonsText {
   if ($LessonsChars -le 0 -or -not (Test-Path $lessonsFile)) { return '' }
   $rules = @(); $lessons = @()
@@ -1044,6 +1057,8 @@ try {
 
     if ($media) { $prompt += ' ### You have ComfyUI tools (the comfy MCP server): call server_info first, start from a template (search_templates, fetch_template) and save results into this project with fetch_outputs. Media generation can take minutes: submit, then wait on the job.' }
     if ($serverVision) { $prompt += ' You can look at images and screenshots you save in this folder to check visual results.' }
+    $codeRules = Get-RulesText
+    if ($codeRules) { $prompt += " ### CODE STANDARDS (follow every one): $codeRules" }
     $lessonsText = Get-LessonsText
     if ($lessonsText) { $prompt += " ### LESSONS FROM YOUR EARLIER TASKS (follow them; standing rules always apply):$lessonsText" }
     Invoke-ClineTask -Cwd $Project -Prompt $prompt -Timeout $RoundTimeout -WatchRepeats $true -Media $media

@@ -34,6 +34,7 @@
     "max_skips": 8,
     "direct_plan": true,
     "lessons_chars": 6000,
+    "rules_file": "rules/code-standards.md",
     "max_rounds": 100,
     "plan": true,
     "learn": true,
