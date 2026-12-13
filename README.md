@@ -170,7 +170,10 @@ For every unchecked item, the loop (`scripts/run-todo.ps1`):
 4. **Commits** the change with git, or **undoes** a failed try: changed files go back to the last good commit and new
    files are moved (never deleted) to `data/rejected/<time>`, with a patch of the try.
 5. **Learns**: after a failed or slow item the model writes a one-line lesson to `data/lessons/lessons.md`, and a retry
-   note for its next try.
+   note for its next try. Each passing item saves a short recipe (`data/learn/playbook.jsonl`) that the planner is
+   shown for similar items later, plus training examples (`data/dataset/*.jsonl`, chat format, nothing is trained).
+   Once a day the model reviews its own failures and proposes rule or planner changes; nothing changes until you
+   approve them on the **Learning** tab, which also shows a scorecard and what each lesson did.
 
 A try is also stopped if the same action repeats several times in a row. **Stop after this task** stops the loop
 between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the model a note for its next try.

@@ -440,6 +440,15 @@ def main():
             if prev:
                 extra.append(["## The item just before it in TODO.md (for words like 'the same file')", prev[-1].strip()[:1500], ""])
             break
+    if a.mode == "plan":
+        try:   # learn.py: 1-2 recipes from similar items that passed (the playbook), kept short so reading stays quick
+            import learn
+            learn.set_data(os.path.dirname(os.path.dirname(HIST)))
+            rec = learn.recipes_text(item)
+            if rec:
+                extra.append(["## How similar items were done before (they passed; reuse what fits, the code may have changed)", rec, ""])
+        except Exception:  # noqa: BLE001
+            pass
     ctx, names, words = gather(a.project, item, extra, a.budget)
     with open(os.path.join(a.project, ".plan-context.md"), "w", encoding="utf-8") as fh:
         fh.write("# Item\n" + item + "\n\n" + ctx)
@@ -452,6 +461,12 @@ def main():
         "run the project's tests (one test file per command) Done when: they all pass"
     qt = " or use qtest.py" if os.path.exists(os.path.join(a.project, "qtest.py")) else ""
     prompt = PROMPT.replace("{minutes}", str(a.minutes)).replace("{last_step}", last_step).replace("{qtest}", qt)
+    try:   # extra planner rules the user approved in the dashboard (daily self-review)
+        import learn
+        learn.set_data(os.path.dirname(os.path.dirname(HIST)))
+        prompt += learn.planner_notes()
+    except Exception:  # noqa: BLE001
+        pass
     msgs = [{"role": "system", "content": prompt}, {"role": "user", "content": "TODO ITEM: " + item + "\n\n" + ctx}]
     status, why, text, ans = None, "", "", ""
     for attempt in range(2):

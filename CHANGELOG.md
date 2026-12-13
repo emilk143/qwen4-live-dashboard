@@ -24,6 +24,11 @@ Refine & Polish packs
   config.json). The new name shows across the dashboard and the tab title, is used in chat, and helps voice input
   hear it. An optional offline "Listen for <name>" wake word keeps the mic open and answers when you say the name
   (small mishearings are allowed).
+- Learning tab (scripts/learn.py): a scorecard by kind of item and by day; lessons written in one direct request with
+  a rough before/after measure; a playbook of recipes from passing items that the planner sees for similar items;
+  weekly lesson consolidation that retires lessons with no measurable benefit; a daily self-review that proposes
+  rule, planner or lesson changes that wait for your approval; and training examples logged as chat JSONL. Files
+  live in the data folder.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
 - Fixed: with the dashboard open in several tabs or devices, replies could be spoken twice. Now only the dashboard
   used last speaks.

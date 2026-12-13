@@ -326,6 +326,22 @@ function Invoke-Planner([string[]]$PlannerArgs, [string]$Item) {
 function Add-TryHistory([string]$Item, [string]$Result, [string]$Mins, [string]$Why, [int]$Attempt) {
   [void](Invoke-Planner @('--mode', 'record', '--result', $Result, '--mins', "$Mins", '--why', ($Why -replace '"', "'"), '--attempt', "$Attempt") $Item)
 }
+# learn.py: playbook recipe + training example after a pass, direct lessons, weekly consolidation, daily self-review.
+$learnPy = Join-Path $PSScriptRoot 'learn.py'
+function Invoke-Learn([string[]]$LearnArgs, [string]$Item) {
+  if (-not (Test-Path $learnPy)) { return $null }
+  $py = Get-PythonExe; if (-not $py) { return $null }
+  $tmp = Join-Path $env:TEMP 'qwen-plan'; New-Item -ItemType Directory -Force $tmp | Out-Null
+  $itemFile = Join-Path $tmp 'learn-item.txt'; [System.IO.File]::WriteAllText($itemFile, "$Item", (New-Object System.Text.UTF8Encoding($false)))
+  $la = @($learnPy) + $LearnArgs + @('--project', $Project, '--item-file', $itemFile, '--data', $data, '--url', $serverUrl, '--model', $model)
+  if ($py -eq 'py') { $la = @('-3') + $la }
+  $env:QWEN_API_KEY = $apiKey
+  $ErrorActionPreference = 'Continue'
+  $last = & $py @la 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
+  $ErrorActionPreference = 'Stop'
+  Remove-Item Env:\QWEN_API_KEY -ErrorAction SilentlyContinue
+  try { return ($last | ConvertFrom-Json) } catch { return $null }
+}
 # After a failed try in a Python project: does the work it left behind fail in a way we can show exactly? Runs the
 # changed test files (60 s each) or compiles the changed .py files, and returns @{cmd; out} for the first that fails.
 function Get-FailingRun {
@@ -563,6 +579,18 @@ function Invoke-Reflection([string]$Item, $Lines, [bool]$Failed, [double]$Minute
   $before = (Get-Item $lessonsFile).Length
   if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
 
+  # The model writes the lesson itself in one direct request (learn.py); the agent task below is the fallback.
+  Write-Log '  learning: the model is writing a lesson from this round...'
+  $la = @('reflect', '--outcome', ($what -replace '"', "'")); if ($Failed) { $la += '--failed' }
+  $lr = Invoke-Learn $la $Item
+  if ($lr -and $lr.status -eq 'ok') {
+    if ($lr.action -eq 'new') { Write-Log "  learning: new lesson $(Get-ShortText $lr.lesson 200)" }
+    elseif ($lr.action -eq 'sharpen') { Write-Log "  learning: sharpened lesson $(Get-ShortText $lr.lesson 200)" }
+    else { Write-Log "  learning: no new lesson ($($lr.action))" }
+    if ($Failed) { if (Test-Path $retryNote) { Write-Log '  learning: retry note written' } else { Write-Log '  learning: no retry note was written' } }
+    return
+  }
+  Write-Log "  learning: direct lesson failed ($(if ($lr) { Get-ShortText $lr.why 140 } else { 'no answer' })); using the agent task"
   $rprompt = "Read last-task.txt in this folder. It is the log of a coding task that $what. Work out the main mistake that wasted time or made it fail. " +
     'Then edit lessons.md in this folder: add ONE new numbered lesson in one or two short sentences saying what went wrong and what to do instead, ' +
     "general enough to help in other projects, ending with the date ($(Get-Date -Format 'MMM d')). If an existing lesson already covers it, sharpen that lesson instead of adding a new one. " +
@@ -812,6 +840,11 @@ try {
     # Dashboard 'Stop after this task': checked only between items, so an item is never cut off.
     if (Test-Path $stopFlag) { Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue; Write-Log 'STOPPED: asked to stop after the last item (dashboard Stop after this task).'; break }
     if ($Learn) { Invoke-LessonsCleanup }
+    if ($Learn) {   # weekly lessons consolidation and the daily self-review, only when due (learn.py decides)
+      $ld = Invoke-Learn @('due') ''
+      if ($ld -and $ld.consolidate -and $ld.consolidate.status -eq 'ok') { Write-Log "  learning: lessons consolidated, $($ld.consolidate.before) -> $($ld.consolidate.after) lessons ($(@($ld.consolidate.dropped).Count) retired for no measurable benefit)" }
+      if ($ld -and $ld.selfreview -and $ld.selfreview.status -eq 'ok') { Write-Log "  learning: daily self-review read $($ld.selfreview.fails) failed tries and proposed $($ld.selfreview.proposals) change(s); they wait for approval on the dashboard (Learning tab)" }
+    }
     $item = Get-NextItem
     if (-not $item) {
       $gr = "$(@(Invoke-GoalCycle)[-1])"   # last value only, in case a helper wrote to the pipeline
@@ -1053,7 +1086,11 @@ try {
     if ($passed) {
       Write-Log "  done in $mins min"
       Add-TryHistory $item 'passed' $mins '' $attempts
-      if ($UseGit) { Save-Success $item }
+      if ($UseGit) {
+        Save-Success $item
+        $lp = Invoke-Learn @('pass', '--mins', "$mins", '--attempts', "$attempts") $item
+        if ($lp -and $lp.status -eq 'saved') { Write-Log "  learning: recipe saved to the playbook ($($lp.recipe) in all), $($lp.dataset.added) training example(s) logged" }
+      }
       if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
       if ($Learn -and $mins -ge $SlowMinutes) { Invoke-Reflection -Item $item -Lines $workLines -Failed $false -Minutes $mins -Why '' }
     } elseif ($needs = Get-NeedsNote $item) {

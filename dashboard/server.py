@@ -38,6 +38,22 @@ import comfy  # noqa: E402
 import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
+_LEARN = {"mod": None, "mtime": 0}
+
+
+def learn_mod():
+    """scripts/learn.py (next to the loop). Reloaded when it changes, so edits need no restart."""
+    import importlib
+    path = os.path.join(settings.SCRIPTS, "learn.py")
+    mt = os.path.getmtime(path)
+    if _LEARN["mod"] is None:
+        sys.path.insert(1, settings.SCRIPTS)
+        _LEARN["mod"] = importlib.import_module("learn")
+    elif mt != _LEARN["mtime"]:
+        _LEARN["mod"] = importlib.reload(_LEARN["mod"])
+    _LEARN["mtime"] = mt
+    _LEARN["mod"].set_data(settings.DATA)
+    return _LEARN["mod"]
 import goal  # noqa: E402
 CFG = settings.CFG
 SNAP_ROOT = settings.SNAP_ROOT
@@ -1027,6 +1043,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, sysinfo)
             if u.path == "/api/todo":
                 return self.send(200, control.todo_view(p.path))
+            if u.path == "/api/learn":
+                try:
+                    return self.send(200, dict(learn_mod().view(), ok=True))
+                except Exception as e:  # noqa: BLE001
+                    return self.send(200, {"ok": False, "msg": "learn.py: %s" % e})
             if u.path == "/api/about":
                 return self.send(200, {**updates.view(), "server": llama_status(), "launchers": control.launchers_view()})
             if u.path == "/api/setup":
@@ -1332,6 +1353,19 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True, "dupes": dupcheck(p, body.get("parts") or [body.get("text", "")])})
             except Exception as e:  # noqa: BLE001
                 return self.send(200, {"ok": False, "dupes": [], "msg": str(e)})
+        if u.path == "/api/learn":
+            try:
+                lm = learn_mod()
+                act = body.get("action")
+                if act in ("approve", "reject"):
+                    ok, msg = lm.decide(str(body.get("id", "")), act == "approve")
+                    return self.send(200, {"ok": ok, "msg": msg})
+                if act in ("consolidate", "selfreview"):
+                    lm.request(act)
+                    return self.send(200, {"ok": True, "msg": "Asked for it. The loop runs it between items (or at its next start)."})
+                return self.send(200, {"ok": False, "msg": "Unknown action."})
+            except Exception as e:  # noqa: BLE001
+                return self.send(200, {"ok": False, "msg": "learn.py: %s" % e})
         if u.path == "/api/inbox/copy":
             loop = control.procs()["loop"]
             if loop and os.path.normcase(loop["project"]) == os.path.normcase(p.path):
@@ -1524,7 +1558,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/open":
             target = {"project": p.path, "dashboard": settings.ROOT, "snapshots": SNAP_ROOT,
                       "lessons": settings.LESSONS_DIR, "rejected": settings.REJECTED_ROOT,
-                      "inbox": inbox.root(p.path)}.get(body.get("what"))
+                      "inbox": inbox.root(p.path), "dataset": os.path.join(settings.DATA, "dataset"),
+                      "learn": os.path.join(settings.DATA, "learn")}.get(body.get("what"))
             if body.get("what") == "inbox":
                 os.makedirs(target, exist_ok=True)
             if target and os.path.isdir(target):
