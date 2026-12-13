@@ -32,6 +32,8 @@ Refine & Polish packs
 - ComfyUI card on the Live tab (when ComfyUI is set up): up or off, the queue, the running job's progress with a live
   preview, the latest finished picture, and which art tool call it is for. It only reads from ComfyUI (its /queue,
   /history and websocket, at comfyui.url). Fixed height, so the page does not jump.
+- Fixed: saved lessons and approved standing rules never reached the coding agent. They are now added to every coding
+  task (standing rules first, up to loop.lessons_chars characters, default 6000). Your own Cline settings are not touched.
 - Fixed: `import math, random, pygame` style imports were not recognised as pygame games.
 - Fixed: with the dashboard open in several tabs or devices, replies could be spoken twice. Now only the dashboard
   used last speaks.

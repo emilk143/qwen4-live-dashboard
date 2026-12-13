@@ -424,6 +424,26 @@ function Wait-ForServer([int]$Minutes = 20) {
 function Get-ShortText([string]$t, [int]$n = 100) { if ($t.Length -gt $n) { $t.Substring(0, $n) + '...' } else { $t } }
 # Prompts go to cline.cmd as one argument: one line, no double quotes (Windows PowerShell 5.1 mangles them).
 function ConvertTo-PromptText([string]$t) { ($t -replace '"', "'" -replace '[\r\n]+', ' ').Trim() }
+# The saved lessons go into every coding task: the standing rules (paragraphs starting '**Standing rule') and the
+# numbered lessons, most useful first, cut to loop.lessons_chars characters (0 = leave them out). Nothing is written to
+# the user's own Cline settings or to the project.
+$LessonsChars = [int](Get-Opt 'lessons_chars' 6000)
+function Get-LessonsText {
+  if ($LessonsChars -le 0 -or -not (Test-Path $lessonsFile)) { return '' }
+  $rules = @(); $lessons = @()
+  foreach ($l in [System.IO.File]::ReadAllLines($lessonsFile, [System.Text.Encoding]::UTF8)) {
+    if ($l -match '^\*\*Standing rule') { $rules += $l.Trim() }
+    elseif ($l -match '^\s*\d+\.\s+\S') { $lessons += $l.Trim() }
+    elseif ($l.Trim() -and $lessons.Count -gt 0 -and $l -match '^\s+\S') { $lessons[-1] += ' ' + $l.Trim() }
+  }
+  if ($rules.Count -eq 0 -and $lessons.Count -eq 0) { return '' }
+  $out = ''
+  foreach ($x in ($rules + $lessons)) {
+    if (($out.Length + $x.Length) -gt $LessonsChars) { break }
+    $out += ' ' + ($x -replace '\*\*', '')
+  }
+  return (ConvertTo-PromptText $out)
+}
 
 # ------------------------------------------------------------------ git
 function Invoke-Git {
@@ -1024,6 +1044,8 @@ try {
 
     if ($media) { $prompt += ' ### You have ComfyUI tools (the comfy MCP server): call server_info first, start from a template (search_templates, fetch_template) and save results into this project with fetch_outputs. Media generation can take minutes: submit, then wait on the job.' }
     if ($serverVision) { $prompt += ' You can look at images and screenshots you save in this folder to check visual results.' }
+    $lessonsText = Get-LessonsText
+    if ($lessonsText) { $prompt += " ### LESSONS FROM YOUR EARLIER TASKS (follow them; standing rules always apply):$lessonsText" }
     Invoke-ClineTask -Cwd $Project -Prompt $prompt -Timeout $RoundTimeout -WatchRepeats $true -Media $media
     $workLines = $script:taskLines
     $mins = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)

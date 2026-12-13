@@ -33,6 +33,7 @@
     "max_split_depth": 3,
     "max_skips": 8,
     "direct_plan": true,
+    "lessons_chars": 6000,
     "max_rounds": 100,
     "plan": true,
     "learn": true,

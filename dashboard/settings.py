@@ -41,6 +41,7 @@ DEFAULTS = {
         "max_split_depth": 3,
         "max_skips": 8,
         "direct_plan": True,
+        "lessons_chars": 6000,
         "max_rounds": 100,
         "plan": True,
         "learn": True,

@@ -170,7 +170,7 @@ For every unchecked item, the loop (`scripts/run-todo.ps1`):
 4. **Commits** the change with git, or **undoes** a failed try: changed files go back to the last good commit and new
    files are moved (never deleted) to `data/rejected/<time>`, with a patch of the try.
 5. **Learns**: after a failed or slow item the model writes a one-line lesson to `data/lessons/lessons.md`, and a retry
-   note for its next try. Each passing item saves a short recipe (`data/learn/playbook.jsonl`) that the planner is
+   note for its next try. The standing rules and lessons are given to the coding agent with every task. Each passing item saves a short recipe (`data/learn/playbook.jsonl`) that the planner is
    shown for similar items later, plus training examples (`data/dataset/*.jsonl`, chat format, nothing is trained).
    Once a day the model reviews its own failures and proposes rule or planner changes; nothing changes until you
    approve them on the **Learning** tab, which also shows a scorecard and what each lesson did.
@@ -235,6 +235,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
+| `loop.lessons_chars` | How much of `data/lessons/lessons.md` (standing rules first, then the lessons) goes into every coding task. Default 6000 characters; 0 leaves them out. |
 | `loop.tools_dir` | Where shared tools the loop uses live (default `tools`). Put known-good copies in `tools-backup` next to `dashboard`: if a try changes one of them, the loop puts the good copy back before each round and before the check, and keeps the changed copy in `data/changed-tools`. |
 | `godot_exe`, `unity_exe` | Where the Godot 4 or Unity editor is. Easiest to set in the Play tab's **Game engines** box (paste a path or Browse). Leave empty to look on the PATH and in the standard install folders. The paths are also written to `<projects folder>/_tools/engines.json` so port projects' tests find the same editors. |
 | `loop.cline_path`, `loop.cline_data_dir` | Where Cline is, and which settings it uses (see above). |
