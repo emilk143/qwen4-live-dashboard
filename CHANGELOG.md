@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.9.0] - unreleased
+## [1.9.0] - 2026-12-13
 
 Refine & Polish packs
 - New packs/ folder with 19 ready-made goal check packs: 6 for any product (Bug hunt, Performance, Code quality,
