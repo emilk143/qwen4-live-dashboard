@@ -4,11 +4,23 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.9.1] - unreleased
+## [1.10.0] - 2026-12-13
 
+ComfyUI on demand
+- For an item that needs ComfyUI, the loop now starts ComfyUI itself when it is set up and the current mode leaves it
+  a graphics card (never in a mode that closes ComfyUI, such as All GPUs). Jobs a try leaves queued are dropped
+  afterwards (jobs that were there before are left alone), and when the loop started ComfyUI it closes it again once
+  the next item does not need it, or when the run ends, so its memory comes back. loop.comfy_on_demand turns it off.
+  Before, such an item was set aside until you started ComfyUI by hand.
+
+Planning and review
+- The planner's recipes from earlier passing items come from the same project only.
+- The goal review sees the project's own file list, its language and its top-level documents (README, CHANGELOG...),
+  and NEXT items that name a folder the project does not have, or switch it to another language, are sent back.
 - Plans name the file and the function with its parameters in every step, and .plan.md gets a Contract section (the
   files and functions the plan changes), short Code rules, and for bug fixes a reproduce-first rule.
 - New rules/code-standards.md, given to every coding task (loop.rules_file; empty leaves it out).
+- Fixed: switching projects could briefly show the previous project's pictures.
 - Fixed: spoken updates cut each other off ("Starting a new task" stopped "Done!" mid-sentence). They now wait in turn.
 
 ## [1.9.0] - 2026-12-13

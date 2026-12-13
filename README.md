@@ -36,7 +36,21 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 - **History**: every try with its time and result, an ETA for the rest of the list, one-hour charts.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.0.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.10.0** · [Changelog](CHANGELOG.md) · MIT licence
+
+## Which release should I use?
+
+Two releases are kept on the [Releases page](https://github.com/emilk143/qwen4-live-dashboard/releases):
+
+| | **1.10.0** (latest) | **1.9.0** (previous) |
+|---|---|---|
+| Best for | One graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
+| ComfyUI | Started **automatically** for items that need it (when the current mode leaves it a card), leftover jobs dropped after each try, closed again afterwards to give its memory back | Started and stopped by you (Control tab or the mode buttons); an item that needs ComfyUI waits until you start it |
+| Modes | All the modes the Setup tab makes (Normal, Fast, All GPUs, Light + ComfyUI). In All GPUs ComfyUI is never started automatically, because that mode uses its card | The same modes, switched by hand |
+| Also new | Plans with a Contract section, a code standards file for every task, project-only recipes, a goal review that sees the project's files and documents, spoken updates that no longer cut each other off | – |
+
+Both have everything up to 1.9.0 (Refine & Polish, Learning tab, goal mode, Play, ports). If you mostly run in
+All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.10.0 also works in that mode.
 
 ## Supported Qwen 4 models
 
@@ -235,6 +249,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
+| `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |
 | `loop.rules_file` | A rules file given in full to every coding task, before the lessons. Default `rules/code-standards.md` (complete code, logic apart from drawing, contract first, edit don't rewrite, reproduce bugs first, keep real assets). Empty to leave it out. |
 | `loop.lessons_chars` | How much of `data/lessons/lessons.md` (standing rules first, then the lessons) goes into every coding task. Default 6000 characters; 0 leaves them out. |
 | `loop.tools_dir` | Where shared tools the loop uses live (default `tools`). Put known-good copies in `tools-backup` next to `dashboard`: if a try changes one of them, the loop puts the good copy back before each round and before the check, and keeps the changed copy in `data/changed-tools`. |

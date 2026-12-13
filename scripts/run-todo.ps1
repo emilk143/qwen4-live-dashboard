@@ -730,6 +730,27 @@ if ($clineDataDir) {
   Initialize-ClineDir $clineDataDir $false
   if ($comfyMcp) { $mediaDataDir = "$clineDataDir-media"; Initialize-ClineDir $mediaDataDir $true }
 }
+# ComfyUI on demand (loop.comfy_on_demand, default on): for an item that needs ComfyUI the loop starts it when it is
+# set up and the model server leaves it a graphics card; jobs a try leaves queued are dropped afterwards; and when the
+# loop started it, it is closed again once the next item does not need it (or the run ends), to give its memory back.
+$ComfyOnDemand = [bool](Get-Opt 'comfy_on_demand' $true)
+$script:comfyByLoop = $false
+function Invoke-ComfyCtl([string[]]$CtlArgs) {
+  $py = Get-PythonExe; if (-not $py) { return $null }
+  $ca = @((Join-Path $PSScriptRoot 'comfy_ctl.py')) + $CtlArgs
+  if ($py -eq 'py') { $ca = @('-3') + $ca }
+  $ErrorActionPreference = 'Continue'
+  $last = & $py @ca 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1
+  $ErrorActionPreference = 'Stop'
+  try { return ($last | ConvertFrom-Json) } catch { return $null }
+}
+function Close-ComfyIfOurs([string]$Why) {
+  if (-not $script:comfyByLoop) { return }
+  $r = Invoke-ComfyCtl @('stop')
+  if ($r -and $r.stopped) { $script:comfyByLoop = $false; Write-Log "  ComfyUI: closed to give its memory back ($Why); it starts again for the next item that needs it" }
+  elseif ($r -and -not $r.up) { $script:comfyByLoop = $false }
+  elseif ($r) { Write-Log "  ComfyUI: left open ($Why, but $($r.why))" }
+}
 function Test-MediaItem([string]$t) {
   # "generate/create/compose ... image|sound|music|video" or ComfyUI by name; using existing files does not count
   $t -match '(?i)\bcomfy(ui)?\b|\b(generate|create|compose|render)\w*\s+(\S+\s+){0,4}(images?|pictures?|sprites?|textures?|icons?|artwork|sounds?|sound effects?|sfx|songs?|music|soundtracks?|audio|videos?|clips?)\b'
@@ -939,6 +960,14 @@ try {
     }
 
     $media = [bool]$mediaDataDir -and (Test-MediaItem $item)
+    if ($media -and $ComfyOnDemand) {
+      $cs = Invoke-ComfyCtl @('can-start')
+      if ($cs -and -not $cs.up -and $cs.ok) {
+        Write-Log '  ComfyUI: starting it for this item...'
+        $cs = Invoke-ComfyCtl @('start')
+        if ($cs -and $cs.up) { $script:comfyByLoop = $true; Write-Log '  ComfyUI: up' } else { Write-Log "  ComfyUI: could not start it ($(if ($cs) { Get-ShortText $cs.why 140 } else { 'no answer' }))" }
+      } elseif ($cs -and -not $cs.up -and $cs.why) { Write-Log "  ComfyUI: not started automatically: $($cs.why)" }
+    }
     if ($media) {
       try { Invoke-WebRequest "$comfyUrl/system_stats" -TimeoutSec 5 -UseBasicParsing | Out-Null } catch {
         Add-ItemNote $item "Needs you: this item needs ComfyUI, which is not running at $comfyUrl | Try: start ComfyUI on the Control tab, then press Keep it as is"
@@ -1061,8 +1090,16 @@ try {
     if ($codeRules) { $prompt += " ### CODE STANDARDS (follow every one): $codeRules" }
     $lessonsText = Get-LessonsText
     if ($lessonsText) { $prompt += " ### LESSONS FROM YOUR EARLIER TASKS (follow them; standing rules always apply):$lessonsText" }
+    $comfyBefore = if ($media) { $cj = Invoke-ComfyCtl @('jobs'); if ($cj) { @($cj.ids) } else { @() } } else { $null }
     Invoke-ClineTask -Cwd $Project -Prompt $prompt -Timeout $RoundTimeout -WatchRepeats $true -Media $media
     $workLines = $script:taskLines
+    if ($media) {   # jobs this try queued and nobody will collect; jobs that were there before belong to someone else
+      $cj = Invoke-ComfyCtl @('jobs')
+      $left = if ($cj) { @(@($cj.ids) | Where-Object { $comfyBefore -notcontains $_ }) } else { @() }
+      if ($left.Count) { $dr = Invoke-ComfyCtl (@('drop') + $left); if ($dr -and $dr.dropped) { Write-Log "  ComfyUI: dropped $($dr.dropped) leftover job(s) from this try" } }
+      $nx = Get-NextItem
+      if (-not ($nx -and (Test-MediaItem $nx))) { Close-ComfyIfOurs 'no ComfyUI item next' }
+    }
     $mins = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
 
     # ---- verdict
@@ -1152,6 +1189,7 @@ try {
 }
 finally {
   if ($script:carryFix -and $UseGit) { Undo-FailedTry 'kept-work'; $script:carryFix = $null }   # no half-done work left behind
+  Close-ComfyIfOurs 'the run ended'
   Write-Log "=== Run ended after $round round(s) ==="
 }
 if ($script:reload) { & $PSCommandPath @PSBoundParameters; exit $LASTEXITCODE }

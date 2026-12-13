@@ -1264,7 +1264,10 @@ $('#zoom').onclick = () => $('#zoom').style.display = 'none';
 $('#renderBtn').onclick = async () => { await fetch('/api/render', {method: 'POST'}); pollState(); setTimeout(pollMedia, 15000); setTimeout(pollMedia, 30000); };
 $('#proj').onchange = async e => {
   await fetch('/api/project', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: e.target.value})});
-  lastFeedKey = ''; lastLiveKey = ''; artKey = ''; selRender = null; pollState(); pollCode(); pollMedia();
+  lastFeedKey = ''; lastLiveKey = ''; artKey = ''; selRender = null; selFrame = 0; CMP = false;
+  MEDIA = {renders: [], shots: [], art: [], art_total: 0}; renderGame(); if (typeof renderArt === 'function') renderArt();   // never show the old project's pictures
+  pollState(); pollCode(); pollMedia();
+  const on = document.querySelector('nav button.on'); if (on) on.click();   // reload the open view for the new project
 };
 
 

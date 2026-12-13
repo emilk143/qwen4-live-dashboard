@@ -35,6 +35,7 @@
     "direct_plan": true,
     "lessons_chars": 6000,
     "rules_file": "rules/code-standards.md",
+    "comfy_on_demand": true,
     "max_rounds": 100,
     "plan": true,
     "learn": true,
