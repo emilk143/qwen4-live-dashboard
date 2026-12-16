@@ -355,7 +355,7 @@ def _file_exists(project, f):
     return f.lower() in _NAMES[project]
 
 
-def check_shape(ans, project):
+def check_shape(ans, project, item=""):
     """Returns (status, problem, cleaned_text)."""
     t = ans.strip().strip("`").strip()
     first = next((l.strip() for l in t.splitlines() if l.strip()), "")
@@ -380,7 +380,10 @@ def check_shape(ans, project):
         # Full paths ("C:\\My Projects\\App\\x.py") may contain spaces: make them project-relative first.
         s2 = re.sub(re.escape(os.path.normpath(project)) + r"[\\/]?", "", s.replace("/", os.sep), flags=re.I)
         for f in re.findall(r"\b[\w/\\-]+\.(?:py|js|ts|html|json|gd|cs)\b", s2):
-            if not _file_exists(project, f) and not re.search(r"\bnew\b|creat|copy|add a|write a", s, re.I):
+            # a file the item itself says is new (or any new test file) may be planned without the word 'new'
+            named_new = re.search(r"(?i)new (?:file|test)?\s*`?" + re.escape(os.path.basename(f)), item or "") or \
+                re.search(r"(_test|_check|\.test|\.spec|^test_)\w*\.\w+$", os.path.basename(f))
+            if not _file_exists(project, f) and not named_new and not re.search(r"\bnew\b|creat|copy|add a|write a", s, re.I):
                 bad.append(f)
     if bad:
         return None, "these files do not exist (say 'new' if you mean to create them): %s" % ", ".join(sorted(set(bad))), t
@@ -476,7 +479,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             why = "the model did not answer: %s" % e
             break
-        status, why, text = check_shape(ans, a.project)
+        status, why, text = check_shape(ans, a.project, item)
         if status:
             break
         msgs += [{"role": "assistant", "content": ans},

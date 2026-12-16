@@ -217,7 +217,7 @@ function Invoke-Split([string]$Item, [string]$Why) {
   Write-CodeMap
   # Code-aware split: each piece = one file, at most two functions, one ready-to-run check; test work test-first.
   if ($DirectPlan) {
-    $pa = @('--mode', 'split', '--why', ($Why -replace '"', "'"))
+    $pa = @('--mode', 'split', ('--why=' + ($Why -replace '"', "'")))
     if (Test-Path $retryNote) { $pa += @('--retry-file', $retryNote) }
     $cs = Invoke-Planner $pa $Item
     if ($cs -and $cs.status -in 'split', 'needs' -and (Test-Path $splitFile)) {
@@ -324,7 +324,9 @@ function Invoke-Planner([string[]]$PlannerArgs, [string]$Item) {
 }
 # History: every try is recorded (data\history\tries.jsonl, never committed); look-alikes of past failures are split up front.
 function Add-TryHistory([string]$Item, [string]$Result, [string]$Mins, [string]$Why, [int]$Attempt) {
-  [void](Invoke-Planner @('--mode', 'record', '--result', $Result, '--mins', "$Mins", '--why', ($Why -replace '"', "'"), '--attempt', "$Attempt") $Item)
+  # '--why=<text>' as one argument: Windows PowerShell drops an empty '' argument, so a pass (empty why) made argparse fail
+  # and passes were not recorded in the try history.
+  [void](Invoke-Planner @('--mode', 'record', '--result', $Result, '--mins', "$Mins", ('--why=' + ($Why -replace '"', "'")), '--attempt', "$Attempt") $Item)
 }
 # learn.py: playbook recipe + training example after a pass, direct lessons, weekly consolidation, daily self-review.
 $learnPy = Join-Path $PSScriptRoot 'learn.py'
@@ -428,6 +430,26 @@ function ConvertTo-PromptText([string]$t) { ($t -replace '"', "'" -replace '[\r\
 # numbered lessons, most useful first, cut to loop.lessons_chars characters (0 = leave them out). Nothing is written to
 # the user's own Cline settings or to the project.
 $LessonsChars = [int](Get-Opt 'lessons_chars' 6000)
+# Kill guard (loop.kill_guard, default on): Cline is started with QWEN_LOOP=1, and hooks\PreToolUse.js is installed as
+# Cline's PreToolUse hook (Documents\Cline\Hooks). It replaces a command that would stop processes by name, wildcard or
+# pipeline, or by the ID of a program the task did not start (the model server, ComfyUI, the dashboard, the browser...),
+# with a message telling the model so. Other Cline use is not affected (the hook does nothing without QWEN_LOOP=1). A
+# PreToolUse hook of your own is never replaced; the loop then only stops a try that runs such a command.
+$KillGuard = [bool](Get-Opt 'kill_guard' $true)
+if ($KillGuard) {
+  $env:QWEN_LOOP = '1'; $env:QWEN_KILLGUARD_LOG = Join-Path $data 'killguard.log'
+  try {
+    $hookSrc = Join-Path $root 'hooks\PreToolUse.js'
+    $hookDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Cline\Hooks'
+    $hookDst = Join-Path $hookDir 'PreToolUse.js'
+    if (Test-Path $hookSrc) {
+      $mine = (Test-Path $hookDst) -and ((Get-Content $hookDst -Raw -Encoding utf8) -match 'Qwen Live kill guard. Cline PreToolUse hook')
+      if (-not (Test-Path $hookDst) -or ($mine -and (Get-Content $hookDst -Raw -Encoding utf8) -ne (Get-Content $hookSrc -Raw -Encoding utf8))) {
+        New-Item -ItemType Directory -Force $hookDir | Out-Null; Copy-Item $hookSrc $hookDst -Force
+      } elseif (-not $mine) { $script:killGuardNote = 'you have your own Cline PreToolUse hook, so the kill guard hook was not installed' }
+    }
+  } catch { $script:killGuardNote = "could not install the kill guard hook: $($_.Exception.Message)" }
+} else { Remove-Item env:QWEN_LOOP -ErrorAction SilentlyContinue }
 # loop.rules_file: an optional rules file (e.g. rules/code-standards.md) given in full before the lessons.
 $rulesFile = [string](Get-Opt 'rules_file' 'rules/code-standards.md')
 if ($rulesFile -and -not [System.IO.Path]::IsPathRooted($rulesFile)) { $rulesFile = Join-Path $root $rulesFile }
@@ -535,6 +557,13 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
         if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{}; $probes = 0 }   # an edit in between means it is not stuck
         elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
           $action = $plain.Trim()
+          # Kill guard backup layer: a command that stops processes by name, wildcard or pipeline ends the try at once.
+          if ($KillGuard -and $action -match '^\[run_commands\]' -and $action -match '(?i)Stop-Process\s+-(Process)?Name|taskkill.*/IM|Get-Process.*\|\s*(Stop-Process|spps|kill)\b|\bspps\b|\bkill\s+-(Process)?Name|\bpkill\b|\bkillall\b') {
+            $script:repeatStopped = $true
+            $script:stopWhy = "it tried to stop processes by name (KILL-GUARD). Rule: NEVER stop processes by name or wildcard; stop only a process ID your own command started; if a gate or test times out, report Blocked with the output instead"
+            Write-Log "  KILL-GUARD: blocked command: $(Get-ShortText $action 160)"
+            Stop-ClineTask; return
+          }
           # Cline cuts long arguments off with '...', so different commands can print the same line. Only count those
           # when they are waits/polls (Start-Sleep), the classic stuck pattern; full lines always count.
           # Cycle guard: the same line seen again and again since the last edit (even with other commands in between)
@@ -873,6 +902,7 @@ function Invoke-GoalCycle {
 }
 
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
+if ($script:killGuardNote) { Write-Log "  kill guard: $script:killGuardNote" }
 if ($UseGit) { Initialize-Git }
 Add-QTest
 $lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0; $script:runStart = Get-Date
@@ -914,7 +944,7 @@ try {
     if ($item -eq $lastItem) { $attempts++ } else {
       $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
       $preWhy = $null
-      if (-not $script:preSplit.ContainsKey($item)) {
+      if (-not $script:preSplit.ContainsKey($item) -and $item -notmatch '\(no split\)') {   # '(no split)' items are never pre-split
         if (Test-MultiPart $item) { $preWhy = 'It has several parts. Split it up front so each part is one try.' }
         elseif ($DirectPlan -and (Get-SplitDepth $item) -eq 0) {   # pieces of a split are never pre-split again
           $rk = Invoke-Planner @('--mode', 'risk') $item
@@ -1038,7 +1068,10 @@ try {
         Write-Log "  parked: Qwen needs you on this item: $(Get-ShortText $needText 220)"
         $lastItem = $null; continue
       }
-      if ($planHead -match '^\s*TOO BIG:' -and (Get-SplitDepth $item) -lt $MaxSplitDepth) {
+      if ($planHead -match '^\s*TOO BIG:' -and $item -match '\(no split\)') {   # honour '(no split)': plan it as one item
+        Write-Log '  the model said it is too big, but the item says (no split); trying it as one item'
+      }
+      elseif ($planHead -match '^\s*TOO BIG:' -and (Get-SplitDepth $item) -lt $MaxSplitDepth) {
         $parts = @(Get-Content $planFile -Encoding utf8 | Where-Object { $_ -match '^\s*(?:-|\*|\d+[.)])\s+\S' })
         if ($UseGit) { $stray = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\sTODO\.md$' }); if ($stray.Count -gt 0) { Undo-FailedTry 'planning' } }
         if (Set-SplitItems $item $parts) {
