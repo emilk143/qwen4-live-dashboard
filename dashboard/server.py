@@ -39,6 +39,7 @@ import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
 import comfy_status  # noqa: E402
+import modellab  # noqa: E402  (Models tab: find, install, benchmark and switch local models)
 _LEARN = {"mod": None, "mtime": 0}
 
 
@@ -1203,6 +1204,11 @@ class H(BaseHTTPRequestHandler):
                 for r, _, fs in os.walk(d):
                     files += [os.path.relpath(os.path.join(r, f), d) for f in fs]
                 return self.send(200, {"patch": patch, "files": files})
+            if u.path == "/modellab.js":
+                return self.send(200, read_bytes(os.path.join(HERE, "modellab.js")), "text/javascript; charset=utf-8")
+            if u.path == "/api/models" or u.path.startswith("/api/models/"):
+                got = modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query)))
+                return self.send(200, got) if got is not None else self.send(404, {"error": "not found"})
             if u.path == "/api/version":
                 return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html"))),
                                        "user": (CFG.get("user_name") or "").strip(), "ai": settings.assistant_name(),
@@ -1379,6 +1385,8 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 return self.send(503, {"error": str(e)})
         body = json.loads(raw or b"{}") if raw else {}
+        if u.path == "/api/models":
+            return self.send(200, modellab.handle_post(u.path, body))
         if u.path == "/api/speaker":
             return self.send(200, speaker_lease(body))
         if u.path == "/api/names":
@@ -1775,6 +1783,8 @@ def main():
     except Exception:  # noqa: BLE001
         pass
     threading.Thread(target=progress_watcher, daemon=True).start()
+    modellab.init(CFG, {"loop_running": lambda: bool(control.procs()["loop"]), "stop_main": control.stop_llama,
+                        "start_default": control.start_default_server}, os.path.join(settings.DATA, "modellab"))
     control.GET_PROJECT = proj
     threading.Thread(target=control.watcher, args=(proj, append_log), daemon=True).start()
     extras.init(CFG=CFG, proj=proj, llama_status=llama_status, control=control, slug=slug, H=H)

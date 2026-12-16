@@ -333,6 +333,21 @@ def last_launcher():
         return None
 
 
+def start_default_server():
+    """For the Models tab's "Back to default": starts the mode that ran last (else the first launcher) and waits."""
+    ids = [x["id"] for x in launchers()]
+    try:
+        with open(LAST, encoding="utf-8") as fh:
+            last = json.load(fh).get("id")
+    except (OSError, ValueError):
+        last = None
+    mode = last if last in ids else (ids[0] if ids else None)
+    if not mode:
+        note("No mode buttons yet (Setup tab): start your usual model server yourself.")
+        return
+    switch_mode(mode)
+
+
 def launchers_view():
     cur = last_launcher()
     return [{"id": l["id"], "label": l["label"], "note": l["note"], "comfyui": l["comfyui"],

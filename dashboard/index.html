@@ -564,6 +564,15 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div class="small" id="aboutInfo"></div>
     <div class="btns"><button id="updCheck">Check for updates</button><button class="primary" id="updRun" style="display:none">Update now</button></div>
   </div>
+  <div class="card" id="mlCard">
+    <h2>Local models <span class="small" id="mlCount"></span></h2>
+    <div class="small" id="mlNow">Loading...</div>
+    <div class="btns">
+      <button id="mlOpen" class="primary" title="Compare free models that fit this PC, install, benchmark and switch">Choose a model...</button>
+      <button id="mlBack" style="display:none" title="Stop the picked model and start your usual model again">Back to default</button>
+    </div>
+    <div class="small" style="margin-top:8px">The Models tab reads this PC's graphics card, memory and disk, then lists free open models from Hugging Face that fit (llama.cpp GGUF builds), with what each is good at, published coding and agent scores, and real users' speed reports. Install one (size and disk space are shown first), benchmark it against the current model with the same four loop-style tasks, then switch. Back to default starts your usual mode again. Uninstall frees the disk again. Nothing is downloaded or switched without you pressing the button, and nothing runs while the TODO loop runs.</div>
+  </div>
   <div class="card" id="comfyCard" style="display:none">
     <h2>ComfyUI (audio and video)</h2>
     <div id="comfyInfo" class="small"></div>
@@ -3768,5 +3777,6 @@ $('#suSave').onclick = async () => { if (!confirm('Write start-qwen4.ps1 into th
 setInterval(async () => { if (VIEW !== 'setup') return; const busy = SU && ((SU.dl && SU.dl.running) || (SU.tune && SU.tune.running)); if (busy || !SU) renderSetup(await get('/api/setup')); }, 2000);
 document.querySelector('nav button[data-v=setup]').addEventListener('click', async () => { renderSetup(await get('/api/setup')); });
 </script>
+<script src="/modellab.js"></script>
 </body>
 </html>
