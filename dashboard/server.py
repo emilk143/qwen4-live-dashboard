@@ -369,6 +369,53 @@ def proj(path=None):
         return projects[path]
 
 
+_ATT_CACHE = {}
+
+
+def attention():
+    """Everything waiting for the user, across all projects: TODO items the model parked with "> Needs you:" or skipped
+    with "> Blocked: skipped", and learning proposals waiting for an OK. Cached per file mtime, so it costs almost nothing."""
+    out = []
+    for path in list_projects():
+        f = os.path.join(path, "TODO.md")
+        try:
+            mt = os.path.getmtime(f)
+        except OSError:
+            continue
+        hit = _ATT_CACHE.get(f)
+        if not hit or hit[0] != mt:
+            items, last = [], None
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(2_000_000)
+            except OSError:
+                text = ""
+            for line in text.splitlines():
+                m = re.match(r"\s*- \[( |x|X)\] (.*)", line)
+                if m:
+                    last = m.group(2).strip() if m.group(1) == " " else None
+                    continue
+                n = re.match(r"\s*>\s*(Needs you:|Blocked: skipped)(.*)", line)
+                if n and last:
+                    kind = "needs" if n.group(1).startswith("Needs") else "skipped"
+                    items.append({"kind": kind, "project": path, "name": os.path.basename(path), "tab": "todo",
+                                  "item": last[:160], "why": n.group(2).split("|")[0].strip(" :")[:200]})
+                    last = None
+            hit = _ATT_CACHE[f] = (mt, items)
+        out += hit[1]
+    try:
+        with open(os.path.join(settings.DATA, "learn", "proposals.json"), encoding="utf-8") as fh:
+            props = json.load(fh)
+        for pr in props:
+            if pr.get("status") == "pending":
+                out.append({"kind": "proposal", "project": "", "name": "Learning", "tab": "lessons",
+                            "item": str(pr.get("title", "A proposed change"))[:160],
+                            "why": "%s proposes a change to how it works" % settings.assistant_name()})
+    except (OSError, ValueError, TypeError):
+        pass
+    return out
+
+
 def list_projects():
     root = settings.path(CFG.get("projects_root"))
     res = []
@@ -757,7 +804,7 @@ def state(p):
             "current": cur, "run_state": p.run_state, "goal": goal_view(p), "goalst": goal_brief(p), "log_age": log_age, "feed": feed, "plan": plan,
             "retry_note": retry, "last_lesson": last_lesson, "lesson_count": len(re.findall(r"(?m)^\s*\d+\.\s", lessons or "")),
             "llama": llama_status(), "model": control.cached("model", 10, control.model_view), "version": settings.version(), "assistant": settings.assistant_name(), "snap": {k: v for k, v in p.snap.items() if k != "log"}, "now": time.time(),
-            "server_started": STARTED,
+            "server_started": STARTED, "attention": attention(),
             "limits": {"try_s": CFG["loop"].get("round_timeout_s", 1800), "plan_s": CFG["loop"].get("plan_timeout_s", 420),
                        "max_attempts": CFG["loop"].get("max_attempts", 2)}}
 
@@ -1037,7 +1084,31 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 return self.send(200, read_bytes(os.path.join(HERE, "index.html")), "text/html; charset=utf-8")
             if u.path == "/api/state":
-                return self.send(200, state(p))
+                st = state(p)
+                q = urllib.parse.parse_qs(u.query, keep_blank_values=True)
+                if "h" not in q:
+                    return self.send(200, st)
+                # Delta updates: the page sends the short hash of every part it already has, and only the parts that
+                # changed come back (the feed and round list are most of the ~100 KB).
+                have = dict(x.split(":", 1) for x in q["h"][0].split(",") if ":" in x)
+                hs = {k: hashlib.md5(json.dumps(v, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10] for k, v in st.items()}
+                out = {k: v for k, v in st.items() if have.get(k) != hs[k]}
+                # The feed is a sliding window whose last entries grow while the model writes: send only what follows
+                # an entry the page already has (named by its anchor hash), not all of it.
+                fa = (q.get("fa") or [""])[0]
+                if "feed" in out and isinstance(st.get("feed"), list):
+                    eh = [hashlib.md5(json.dumps(e, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10] for e in st["feed"]]
+                    out["_fh"] = eh
+                    if fa and fa in eh:
+                        i = len(eh) - 1 - eh[::-1].index(fa)
+                        out.pop("feed")
+                        out["_feed_after"] = fa
+                        out["_feed_tail"] = st["feed"][i + 1:]
+                        out["_feed_len"] = len(st["feed"])
+                out["_h"] = hs
+                out["_delta"] = True
+                out["_gone"] = [k for k in have if k not in st]
+                return self.send(200, out)
             if u.path == "/api/system":
                 sysinfo = control.system()
                 sysinfo["disks"] = disks()
@@ -1134,7 +1205,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"patch": patch, "files": files})
             if u.path == "/api/version":
                 return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html"))),
-                                       "user": (CFG.get("user_name") or "").strip(), "ai": settings.assistant_name()})
+                                       "user": (CFG.get("user_name") or "").strip(), "ai": settings.assistant_name(),
+                                       "face": CFG.get("face", "")})
             if u.path == "/api/play":
                 return self.send(200, play.options(p.path, CFG))
             if u.path == "/api/engines":
@@ -1300,10 +1372,6 @@ class H(BaseHTTPRequestHandler):
             except OSError as e:
                 rel, msg = None, str(e)
             return self.send(200, {"ok": bool(rel), "rel": rel, "msg": msg})
-        if u.path == "/api/speaker":
-            return self.send(200, speaker_lease(body))
-        if u.path == "/api/names":
-            return self.send(200, settings.save_names(body))
         if u.path == "/api/stt":
             try:
                 out, _ = voice_call("/stt?name=" + urllib.parse.quote(settings.assistant_name()), raw, self.headers.get("Content-Type") or "application/octet-stream")
@@ -1311,6 +1379,10 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 return self.send(503, {"error": str(e)})
         body = json.loads(raw or b"{}") if raw else {}
+        if u.path == "/api/speaker":
+            return self.send(200, speaker_lease(body))
+        if u.path == "/api/names":
+            return self.send(200, settings.save_names(body))
         if u.path == "/api/tts":
             try:
                 out, ct = voice_call("/tts", json.dumps({"text": body.get("text", ""), "voice": body.get("voice"),
@@ -1511,6 +1583,12 @@ class H(BaseHTTPRequestHandler):
             if body.get("op") == "undo":
                 ok, msg = control.undo_todo(p.path)
             else:
+                body.pop("_running", None)
+                # Tell the editor which item the loop is trying right now (from the parsed run log), so only that one is locked.
+                with lock:
+                    p.update_log(); cur = p.rounds[-1] if p.rounds else None
+                if cur and cur.get("result") == "running" and p.run_state == "running":
+                    body["_running"] = re.sub(r"\.\.\.$", "", str(cur.get("item") or "")).strip()[:90]
                 ok, msg = control.edit_todo(p.path, body.get("op"), body)
             return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/stopall":
@@ -1701,6 +1779,7 @@ def main():
             except Exception:  # noqa: BLE001
                 pass
     threading.Thread(target=github_watcher, daemon=True).start()
+    ThreadingHTTPServer.allow_reuse_address = False   # a second copy fails to bind instead of sharing the port
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     lc = CFG.get("lan", {})
     if lc.get("enabled") and lc.get("pin_hash"):

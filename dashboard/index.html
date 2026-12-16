@@ -84,10 +84,13 @@ main{padding:14px 18px;display:grid;gap:14px;grid-template-columns:minmax(0,1.15
 nav{display:flex;gap:4px;margin-left:8px}
 nav button{border-color:transparent;background:transparent;color:var(--mut)}
 nav button.on{color:#fff;border-color:var(--acc);background:#1e2c45}
-.sys{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:8px 18px;border-bottom:1px solid var(--line);background:#12151b}
+.sys{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;padding:6px 12px;border-bottom:1px solid var(--line);background:#12151b}
 body.statsMin .sys{display:none}
 #statsBtn,#keysBtn{padding:3px 8px;font-size:12px}
-.met{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:150px;flex:1}
+.met{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-width:0;flex:1;overflow:hidden}
+.met .k,.met .v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.met .k span+span{margin-left:6px;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){.met .v{font-size:12px}}
 .met .k{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;display:flex;justify-content:space-between;gap:8px}
 .met .v{font-size:15px;font-weight:600;margin:1px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .met{overflow:hidden}
@@ -139,7 +142,7 @@ button:disabled{opacity:.5;cursor:default}
 .sbox{flex:0 0 22px;width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;line-height:1;border:2px solid;box-sizing:border-box;margin-top:1px;user-select:none}
 .talkTodo li span.sbox,.todoed li span.sbox{flex:0 0 22px;min-width:22px}
 .sbox.done{background:#1f9d55;border-color:#2fd07a;color:#fff}
-.sbox.pending{background:rgba(229,72,77,.12);border-color:#e5484d;color:#ff6b70}
+.sbox.pending{background:transparent;border-color:#5b6473;color:#5b6473}
 .sbox.working{border-color:#5ee7ff;color:#5ee7ff;background:rgba(94,231,255,.12);animation:workPulse 1.4s ease-in-out infinite}
 .sbox.working::after{content:"";width:10px;height:10px;border:2px solid #5ee7ff;border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
 .sbox.needs{background:rgba(255,190,60,.15);border-color:#ffbe3c;color:#ffbe3c}
@@ -394,6 +397,51 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 .cfBody .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--mut)}
 .cfBody .dot.ok{background:var(--ok)}.cfBody .dot.bad{background:var(--bad,#e5484d)}.cfBody .dot.busy{background:#b88cff;animation:cfPulse 1s infinite alternate}
 @keyframes cfPulse{to{opacity:.35}}
+/* ===== Attention light: things waiting for the user, on every tab ===== */
+#attnBtn{display:inline-flex;align-items:center;gap:6px;border:1px solid #e5484d;background:rgba(229,72,77,.14);color:#ffb3b5;border-radius:999px;padding:3px 10px 3px 8px;font-size:13px;cursor:pointer}
+#attnBtn[hidden]{display:none}
+#attnBtn b{color:#fff}
+.attnDot{width:10px;height:10px;border-radius:50%;background:#ff3b42;box-shadow:0 0 0 0 rgba(255,59,66,.7);animation:attnPulse 1.4s ease-in-out infinite}
+@keyframes attnPulse{0%{box-shadow:0 0 0 0 rgba(255,59,66,.75);opacity:1}60%{box-shadow:0 0 0 8px rgba(255,59,66,0);opacity:.55}100%{box-shadow:0 0 0 0 rgba(255,59,66,0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.attnDot{animation:none}}
+#attnPop{position:fixed;top:52px;right:12px;z-index:60;width:min(420px,calc(100vw - 24px));max-height:70vh;overflow:auto;background:var(--panel);border:1px solid #e5484d;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:8px}
+#attnPop[hidden]{display:none}
+#attnPop .ai{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0;cursor:pointer;color:inherit}
+#attnPop .ai:hover{border-color:#e5484d}
+#attnPop .ai .w{color:var(--mut);font-size:12px;margin-top:3px}
+#attnPop h3{margin:2px 4px 6px;font-size:13px}
+@media (max-width:760px){#attnBtn .attnLbl{display:none}#attnBtn{padding:3px 8px}#attnPop{top:96px}}
+/* ===== Phone: fold long pages, extra tabs under "More" ===== */
+#navMore{display:none}
+@media (max-width:760px){
+  nav{flex-wrap:wrap;overflow:visible;row-gap:2px}
+  nav:not(.open) button[data-v]:nth-child(n+7):not(.on){display:none}
+  #navMore{display:inline-block;color:var(--acc)}
+  nav button{padding:4px 6px}
+  .card.foldable>h2:first-child{cursor:pointer;user-select:none}
+  .card.foldable>h2:first-child::before{content:"▾";margin-right:6px;color:var(--mut)}
+  .card.foldable.closed>h2:first-child::before{content:"▸"}
+  .card.foldable.closed>:not(h2:first-child){display:none!important}
+  .card.foldable.closed{padding-bottom:6px}
+  #goalStatus:not(.showAll)>li:nth-child(n+11){display:none}
+}
+@media (max-width:760px){
+  /* stats: one row you can swipe, instead of three rows that fill a quarter of the screen */
+  .sys{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:31%;overflow-x:auto;scrollbar-width:none}
+  .sys::-webkit-scrollbar{display:none}
+}
+#goalMore{display:none}
+@media (max-width:760px){#goalMore.need{display:block;margin:6px auto}}
+/* ===== Face picker ===== */
+.facePickBox{margin:8px 0 4px;text-align:left}
+.facePickBox summary{cursor:pointer;color:var(--mut);font-size:13px}
+.facePick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.fpk{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:11px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);color:inherit;cursor:pointer}
+.fpk.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.fpk .fpv{width:100%;max-width:64px}
+.fpk .fpv svg{width:100%;height:auto}
+.fpk .fpv .prop,.fpk .fpv .pbar{display:none}
+@media (max-width:760px){.facePick{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -404,6 +452,8 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   <span class="pill" id="loopPill"><span class="dot"></span>Loop</span>
   <span class="pill" id="goalPill" style="display:none" title="Goal mode: the TODO list is done, so Qwen checks the project against the goal and adds what is missing"></span>
   <span class="pill" id="qwenPill"><span class="dot"></span>Qwen</span>
+  <button id="attnBtn" type="button" hidden title="Things waiting for you"><span class="attnDot"></span><b id="attnN">0</b><span class="attnLbl"> need you</span></button>
+  <div id="attnPop" hidden></div>
   <span class="pill" id="modelPill" style="display:none" title="The Qwen 4 model that is loaded (click for details)"></span>
   <span class="spacer"></span>
   <span class="small" id="updated"></span>
@@ -679,7 +729,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
   </div>
 
   <div class="card full gPane on" data-gp="checks">
-    <div class="gBarRow"><div class="gFilter" id="goalFilter"></div><span class="small" id="goalHint"></span><span class="spacer"></span><span class="small gLegend"><span class="sbox done" style="display:inline-flex;transform:scale(.8)">✓</span> passes · <span class="sbox working" style="display:inline-flex;transform:scale(.8)"></span> working on it now · <span class="sbox ready" style="display:inline-flex;transform:scale(.8)">✓</span> its items are done, confirmed at the next review · <span class="sbox planned" style="display:inline-flex;transform:scale(.8)">…</span> items planned · <span class="sbox pending" style="display:inline-flex;transform:scale(.8)">✕</span> not yet</span></div>
+    <div class="gBarRow"><div class="gFilter" id="goalFilter"></div><span class="small" id="goalHint"></span><span class="spacer"></span><span class="small gLegend"><span class="sbox done" style="display:inline-flex;transform:scale(.8)">✓</span> passes · <span class="sbox working" style="display:inline-flex;transform:scale(.8)"></span> working on it now · <span class="sbox ready" style="display:inline-flex;transform:scale(.8)">✓</span> its items are done, confirmed at the next review · <span class="sbox planned" style="display:inline-flex;transform:scale(.8)">…</span> items planned · <span class="sbox pending" style="display:inline-flex;transform:scale(.8)"></span> not yet</span></div>
     <ul class="gChecks" id="goalStatus"></ul>
     <div class="small" style="margin-top:6px">Click a check to see Qwen's latest evidence and the items working on it.</div>
   </div>
@@ -767,6 +817,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div id="bigFaceWrap"></div>
     <div class="faceName" id="faceName"></div>
     <div class="facesay" id="faceSay"></div>
+    <details id="facePickBox" class="facePickBox"><summary>🎭 Choose a face</summary><div id="facePick" class="facePick"></div></details>
     <div class="btns" style="justify-content:center">
       <label class="small"><input type="checkbox" id="speakUpdates" checked> say updates out loud</label>
       <span class="small" id="speakerNote"></span>
@@ -878,7 +929,20 @@ let rPickAt = 0, S = null, codeTab = 'live', artTab = 'all', lastFeedKey = '', M
 // ---------------------------------------------------------------- state / progress
 pollState.fails = 0;
 async function pollState() {
-  try { S = await get('/api/state'); renderState(); $('#updated').textContent = 'updated ' + new Date().toLocaleTimeString(); pollState.fails = 0; const ob = $('#offBar'); if (ob) ob.remove(); }
+  try {
+    // delta: send the hashes of the parts we have; only changed parts come back (a project switch resets it)
+    const H = pollState.h && pollState.proj === (S && S.project) ? pollState.h : null;
+    const FH = pollState.fh || [], fa = H && S && S.feed && FH.length === S.feed.length && FH.length > 6 ? FH[FH.length - 6] : '';
+    const r = await get('/api/state' + (H ? '?h=' + encodeURIComponent(Object.entries(H).map(([k, v]) => k + ':' + v).join(',')) + (fa ? '&fa=' + fa : '') : '?h='));
+    if (r._delta && H && S) {
+      const n = Object.assign({}, S); for (const k in r) if (k[0] !== '_') n[k] = r[k]; (r._gone || []).forEach(k => delete n[k]);
+      if (r._feed_tail) { const j = pollState.fh.lastIndexOf(r._feed_after); n.feed = S.feed.slice(0, j + 1).concat(r._feed_tail).slice(-r._feed_len); }
+      S = n;
+    }
+    else { S = {}; for (const k in r) if (k[0] !== '_') S[k] = r[k]; }
+    pollState.h = r._h || null; pollState.proj = S.project;
+    if (r._fh) pollState.fh = r._fh;   // the server's hash of every feed entry, so the next poll can ask for the tail only
+    renderState(); $('#updated').textContent = 'updated ' + new Date().toLocaleTimeString(); pollState.fails = 0; const ob = $('#offBar'); if (ob) ob.remove(); }
   catch (e) {
     $('#updated').textContent = 'dashboard server not reachable';
     if (++pollState.fails >= 3 && !$('#offBar')) { const b = document.createElement('div'); b.id = 'offBar';
@@ -927,6 +991,7 @@ function renderGoal() {
   ban.innerHTML = `🎯 Goal mode · ${esc(goalCount(G))}${W ? `<div style="margin-top:3px">▶ Working toward: ${esc(W.text)}</div>` : ''}<div class="small">${esc(goalLine(G))}. The TODO list was done, so Qwen keeps going until every goal check passes (limit ${G.max} cycles).</div>`;
 }
 function renderState() {
+  renderAttn();
   // projects
   const sel = $('#proj');
   if (sel.options.length !== S.projects.length) sel.innerHTML = S.projects.map(p => `<option value="${esc(p)}">${esc(p.split('\\').pop())}</option>`).join('');
@@ -1264,7 +1329,7 @@ $('#zoom').onclick = () => $('#zoom').style.display = 'none';
 $('#renderBtn').onclick = async () => { await fetch('/api/render', {method: 'POST'}); pollState(); setTimeout(pollMedia, 15000); setTimeout(pollMedia, 30000); };
 $('#proj').onchange = async e => {
   await fetch('/api/project', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: e.target.value})});
-  lastFeedKey = ''; lastLiveKey = ''; artKey = ''; selRender = null; selFrame = 0; CMP = false;
+  lastFeedKey = ''; lastLiveKey = ''; artKey = ''; selRender = null; selFrame = 0; CMP = false; pollState.h = null;
   MEDIA = {renders: [], shots: [], art: [], art_total: 0}; renderGame(); if (typeof renderArt === 'function') renderArt();   // never show the old project's pictures
   pollState(); pollCode(); pollMedia();
   const on = document.querySelector('nav button.on'); if (on) on.click();   // reload the open view for the new project
@@ -1274,6 +1339,7 @@ $('#proj').onchange = async e => {
 // ---------------------------------------------------------------- views
 let VIEW = 'live';
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  if (VIEW !== b.dataset.v) window.scrollTo(0, 0);   // a newly opened tab starts at its top
   VIEW = b.dataset.v;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + VIEW));
@@ -1306,7 +1372,7 @@ async function loadProgress() {
     <img loading="lazy" src="${pgUrl(e)}"><div class="n">#${i + 1} · ${pgWhen(e.t)}</div><div class="it">${esc(e.item || '(no item name)')}</div>
     <button class="x" data-del="${esc(e.id)}" title="Remove this picture from the timeline">✕</button></div>`).join('');
   pgShow();
-  const sel = $('#pgTimeline .pgT.sel'); if (sel && !loadProgress.scrolled) { loadProgress.scrolled = 1; sel.scrollIntoView({inline: 'center', block: 'nearest'}); }
+  const sel = $('#pgTimeline .pgT.sel'); if (sel && !loadProgress.scrolled) { loadProgress.scrolled = 1; const tl = $('#pgTimeline'), a = sel.getBoundingClientRect(), c = tl.getBoundingClientRect(); tl.scrollLeft += (a.left + a.width / 2) - (c.left + c.width / 2); }
   const tl = PG.timelapse, jt = PG.job.t || 1;
   $('#pgLapseOut').innerHTML = (PG.job.msg && (PG.job.running || Date.now() / 1000 - (PG.job.t || 0) < 600) ? esc(PG.job.msg) + ' ' : '') +
     (tl.mp4 ? `<div style="margin-top:6px"><video controls loop style="max-width:480px;width:100%;border-radius:8px" src="${fileUrl(tl.mp4, jt)}"></video><br>
@@ -1480,7 +1546,7 @@ function applyName() {
 }
 async function checkVersion() {
   try {
-    const vv = await get('/api/version'), v = vv.v; if (vv.user) USER = vv.user; if (vv.ai && vv.ai !== AI) { AI = vv.ai; applyName(); } else if (!checkVersion.named) applyName(); checkVersion.named = true;
+    const vv = await get('/api/version'), v = vv.v; { const f = SKINS[vv.face] ? vv.face : SKIN_DEFAULT; if (f !== SKIN) setSkin(f, false); } if (vv.user) USER = vv.user; if (vv.ai && vv.ai !== AI) { AI = vv.ai; applyName(); } else if (!checkVersion.named) applyName(); checkVersion.named = true;
     if (PAGE_VER === null) PAGE_VER = v;
     else if (v !== PAGE_VER && !$('#updBar')) {
       const b = document.createElement('div'); b.id = 'updBar';
@@ -1709,7 +1775,7 @@ function tryWhyIcon(r) {
 // ---------------------------------------------------------------- Goal mode
 let GOAL = null;
 const G_ST = {pass: ['done', '✓', 'Passes'], working: ['working', '', 'Qwen is working on this now'], ready: ['ready', '✓', 'Its items are done: confirmed at the next review'],
-  planned: ['planned', '…', 'Items planned in this cycle'], notyet: ['pending', '✕', 'Not yet']};
+  planned: ['planned', '…', 'Items planned in this cycle'], notyet: ['pending', '', 'Not yet']};
 let GOAL_FILTER = 'all';
 function gBox(st) { const x = G_ST[st] || G_ST.notyet; return `<span class="sbox ${x[0]}" title="${x[2]}">${x[1]}</span>`; }
 function gTime(ts) { if (!ts) return 0; return (S.now - parseTs(ts)) / 3600; }
@@ -1734,27 +1800,30 @@ async function loadGoal() {
     : L && L.phase === 'reached' ? '🏆 goal reached' : L && L.phase === 'limit' ? '⏸ stopped at a limit' : GOAL.loop_here ? 'working on the TODO list first' : 'loop not running';
   const cyc = GOAL.cycles || [], last = cyc[cyc.length - 1], hrs = act ? gTime(GOAL.run_started) : 0;
   const reviewed = GOAL.checks.map(c => c.review && c.review.when).filter(Boolean).sort().pop();
+  const unrev = n && !cyc.length && !reviewed;   // no review has run yet: 0/N would read as "everything fails"
   $('#goalStats').innerHTML = [
-    ['passing', n ? `${ok}/${n}` : '–'],
+    unrev ? ['passing', 'not checked yet'] : ['passing', n ? `${ok}/${n}` : '–'],
     ['reviews', `${cyc.length}/${st.max_cycles}`],
     ['time', act ? `${hrs.toFixed(1)}/${st.max_hours} h` : `${st.max_hours} h max`],
     ['this cycle', last ? `${last.done}/${last.total} items` : '–'],
     ['last review', reviewed || 'not yet'],
   ].map(([k, v]) => `<div class="gStat"><span class="v">${esc(String(v))}</span><span class="k">${k}</span></div>`).join('');
   const counts = {}; GOAL.checks.forEach(c => counts[c.state] = (counts[c.state] || 0) + 1);
-  const F = [['all', `All ${n}`], ['open', `Not passing ${n - ok}`], ['pass', `Passing ${ok}`]];
+  const F = unrev ? [['all', `All ${n}`]] : [['all', `All ${n}`], ['open', `Not passing ${n - ok}`], ['pass', `Passing ${ok}`]];
+  if (unrev) GOAL_FILTER = 'all';
   $('#goalFilter').innerHTML = F.map(([k, l]) => `<button data-gf="${k}" class="${GOAL_FILTER === k ? 'on' : ''}">${l}</button>`).join('');
-  $('#gtChecks').textContent = n ? `${ok}/${n}` : '';
-  $('#goalHint').textContent = !GOAL.exists ? 'no goal yet' : `${ok} of ${n} pass` + (counts.working ? ' · 1 being worked on' : '') + (counts.ready ? ` · ${counts.ready} waiting for the next review` : '');
+  $('#gtChecks').textContent = unrev ? `${n}` : n ? `${ok}/${n}` : '';
+  $('#goalHint').textContent = !GOAL.exists ? 'no goal yet' : unrev ? `Not reviewed yet: ${AI} checks these once the TODO list is finished, so none count as passing until then.` : `${ok} of ${n} pass` + (counts.working ? ' · 1 being worked on' : '') + (counts.ready ? ` · ${counts.ready} waiting for the next review` : '');
   $('#goalStatus').innerHTML = n ? GOAL.checks.map((c, i) => ({c, i})).filter(({c}) => GOAL_FILTER === 'all' || (GOAL_FILTER === 'pass') === c.done).map(({c, i}) => {
     const its = c.items || [], rv = c.review || {};
     return `<li class="${c.state}${G_OPEN.has(i) ? ' open' : ''}" data-ci="${i}" title="Click for details">${gBox(c.state)}<div style="flex:1;min-width:0"><div class="t">${i + 1}. ${esc(c.text)}</div>
-      <div class="st">${esc(G_ST[c.state] ? G_ST[c.state][2] : '')}${its.length ? ` · ${its.filter(x => x.done).length} of ${its.length} item${its.length > 1 ? 's' : ''} done` : ''}</div>
+      <div class="st">${esc(unrev && c.state === 'notyet' ? 'Not checked yet' : G_ST[c.state] ? G_ST[c.state][2] : '')}${its.length ? ` · ${its.filter(x => x.done).length} of ${its.length} item${its.length > 1 ? 's' : ''} done` : ''}</div>
       ${rv.text ? `<div class="ev">${rv.verdict === 'pass' ? '✅' : '🔎'} <b>${rv.when ? esc(rv.when) : 'Review'}:</b> ${esc(rv.text)}</div>` : ''}
       ${its.length ? `<ul class="its">${its.map(x => `<li>${x.done ? '✓' : x.current ? '▶' : '○'} ${esc(x.text.length > 150 ? x.text.slice(0, 150) + '…' : x.text)}</li>`).join('')}</ul>` : ''}</div></li>`;
   }).join('') : '<li>No checks yet. Open “Edit the goal and checks” to write them.</li>';
   $('#goalCyclesList').innerHTML = cyc.length ? cyc.slice().reverse().map(c => `<li><b>Review ${c.n}</b> · ${esc(c.when)} · ${c.passing} of ${c.checks} checks passed<span class="gBar"><i style="width:${c.passing / Math.max(1, c.checks) * 100}%"></i></span><br><span class="small">${c.total} item${c.total === 1 ? '' : 's'} added, ${c.done} done</span></li>`).join('')
     : '<li class="small">No reviews yet. Qwen reviews the goal each time the TODO list runs out.</li>';
+  phoneGoalMore();
   renderGoalSugs();
 }
 // ---- Refine & Polish packs
@@ -1917,7 +1986,7 @@ setInterval(() => { const a = document.activeElement; if (VIEW === 'goal' && !(a
 
 // ---------------------------------------------------------------- TODO editor
 let TODO = null;
-// ---- Item status: done (green ✓), working now (blue, animated), needs you (🙋), skipped (⏭), not done yet (red ✕)
+// ---- Item status: done (green ✓), working now (blue, animated), needs you (🙋), skipped (⏭), not done yet (empty grey box)
 function workingIdx(items) {
   const loopHere = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
   if (!loopHere) return -1;
@@ -1934,7 +2003,7 @@ function itemStatus(it, k, wk) {
   return 'pending';
 }
 const ST_LABEL = {done: 'Done', working: 'Qwen is working on this now', needs: 'Qwen needs you to look at this', skipped: 'Skipped after failed tries', pending: 'Not done yet'};
-const ST_ICON = {done: '✓', working: '', needs: '!', skipped: '⏭', pending: '✕'};
+const ST_ICON = {done: '✓', working: '', needs: '!', skipped: '⏭', pending: ''};   // an empty grey box: ✕ is the delete button, and red read as 'failed'
 const sbox = (st, extra = '') => `<span class="sbox ${st}" title="${ST_LABEL[st]}" ${extra}>${ST_ICON[st]}</span>`;
 function legendHtml(items, wk) {
   const c = {done: 0, working: 0, needs: 0, skipped: 0, pending: 0};
@@ -1946,7 +2015,7 @@ function legendHtml(items, wk) {
 async function loadTodo() {
   TODO = await get('/api/todo');
   const running = SYS && SYS.loop && S && SYS.loop.project.toLowerCase() === S.project.toLowerCase();
-  const curIdx = TODO.items.findIndex(i => !i.done), wk = workingIdx(TODO.items);
+  const curIdx = curIdxOf(), wk = workingIdx(TODO.items);
   $('#todoLegend').innerHTML = legendHtml(TODO.items, wk);
   $('#todoHint').textContent = `${TODO.items.filter(i => i.done).length} done · ${TODO.items.filter(i => !i.done).length} to do` + (running ? ' · loop running: current item locked' : '');
   let sec = null, html = '';
@@ -1965,9 +2034,11 @@ async function loadTodo() {
   const keepScroll = $('#todoList').scrollTop, first = !$('#todoList').dataset.seen;
   $('#todoList').innerHTML = html || '<li>No items yet. Add the first one above.</li>';
   const w = $('#todoList .st-working') || $('#todoList li.cur');
-  if (first && w) { $('#todoList').dataset.seen = 1; w.scrollIntoView({block: 'center'}); } else $('#todoList').scrollTop = keepScroll;
+  if (first && w) { $('#todoList').dataset.seen = 1; const L = $('#todoList'), a = w.getBoundingClientRect(), c = L.getBoundingClientRect(); L.scrollTop += (a.top + a.height / 2) - (c.top + c.height / 2); } else $('#todoList').scrollTop = keepScroll;
 }
-const curIdxOf = () => TODO.items.findIndex(i => !i.done);
+// the item the loop really works on: the first unfinished one that is not parked (Needs you / skipped), as in run-todo.ps1
+const PARKED_NOTE = /^\s*>\s*(Needs you:|Blocked: skipped by the loop)/;
+const curIdxOf = () => TODO.items.findIndex(i => !i.done && !(i.notes || []).some(n => PARKED_NOTE.test(n)));
 // Suggests how to split a job: numbered parts, then "Also/Then/Next..." sentences, then every sentence, then ";" / "and also".
 // Sentences that only say how to test (Run/Verify/Confirm...) are added to every part.
 // ---- tidy new tasks: drop "add a task:" words, keep each step's "Check:" with it, one item per number in a numbered list
@@ -2149,7 +2220,10 @@ function needsHtml(n) {
       `<span class="needsTry"><button data-act="usesug" data-s="-1" title="Remove the skip note so Qwen tries it again on the next run">Try again next run</button> or ✂ split it into smaller jobs.</span></span>`;
   const N = needsParse(n); if (!N) return '';
   return `<span class="nt needs">🙋 Qwen needs you: ${esc(N.why)}` +
-    N.tries.map((t, j) => `<span class="needsTry"><button data-act="usesug" data-s="${j}" title="Replace the item with this wording and let Qwen carry on">Use this</button> ${esc(t)}</span>`).join('') +
+    // A suggestion that only points somewhere ("Split into two items below") is not wording to use: offer the split tool instead.
+    N.tries.map((t, j) => /\b(below|above)\b/i.test(t) || t.length < 45
+      ? (/split/i.test(t) ? `<span class="needsTry"><button data-act="split" title="Open the split tool for this item">✂ Split it</button> ${esc(t)}</span>` : `<span class="needsTry small">${esc(t)}</span>`)
+      : `<span class="needsTry"><button data-act="usesug" data-s="${j}" title="Replace the item with this wording; ${AI} reaches it in order">Use this</button> ${esc(t)}</span>`).join('') +
     `<span class="needsTry"><button data-act="usesug" data-s="-1" title="Keep the item as it is and remove this note">Keep it as is</button></span></span>`;
 }
 async function todoOp(b) { const r = await post('/api/todo', {...b, hash: TODO.hash}); if (!r.ok) toast(r.msg, 9000); await loadTodo(); pollState(); }
@@ -2168,7 +2242,7 @@ $('#todoList').addEventListener('click', async e => {
     const it = TODO.items[i], N = it.notes.map(needsParse).find(Boolean) || {tries: []};
     const j = +e.target.dataset.s, text = j >= 0 && N.tries[j] ? N.tries[j] : it.text;
     await todoOp({op: 'resolve_needs', i, text});
-    toast(j >= 0 ? 'Changed the item. Press ▶ on it (or Restart Qwen) to let it carry on.' : 'Kept the item and removed the note.', 9000);
+    toast(j >= 0 ? `Changed the item. ${AI} picks it up when it reaches it (no restart needed).` : 'Kept the item and removed the note.', 9000);
     return;
   }
   if (act === 'up' || act === 'down') return todoOp({op: 'move', i, dir: act});
@@ -2322,7 +2396,6 @@ function faceSVG(id) {
   </g>
   </svg>`;
 }
-FACE_IDS.forEach(id => { const w = document.getElementById(id + 'Wrap'); if (w) w.innerHTML = faceSVG(id); });
 let faceMood = null, moodUntil = 0, speaking = false;
 function faceState() {
   if (speaking) return 'speaking';
@@ -2393,31 +2466,255 @@ function faceFrame(t) {
   FACE.mouth = FACE.mouth + (lipLevel() - FACE.mouth) * (speaking ? .55 : k);
   const tc = hex2rgb(FACE_COL[st] || '#5ee7ff'); FACE.col = FACE.col.map((c, i) => lerp(c, tc[i]));
   const col = `rgb(${FACE.col.map(Math.round).join(',')})`;
-  const breathe = Math.sin(now / 900) * (st === 'sleep' ? 2.2 : 1.1);
-  const open = Math.max(.06, FACE.open * (1 - blinkT * .95));
-  for (const id of FACE_IDS) {
+  const P = {st, t: now / 1000, col, open: Math.max(.06, FACE.open * (1 - blinkT * .95)), breathe: Math.sin(now / 900) * (st === 'sleep' ? 2.2 : 1.1),
+    gx: FACE.gx, gy: FACE.gy, smile: FACE.smile, mouth: FACE.mouth, squint: FACE.sq, arc: FACE.arc, tilt: FACE.tilt, cheek: FACE.cheek, w: FACE.w};
+  const ids = FACE_IDS.slice(); if (FACEPICK_OPEN()) SKIN_ORDER.forEach(k => ids.push('fpv-' + k));
+  for (const id of ids) {
     const el = document.getElementById(id); if (!el) continue;
-    el.querySelector('.bob').setAttribute('transform', `translate(0 ${breathe.toFixed(2)})`);
-    const g = el.querySelector('.glow'); g.setAttribute('fill', col); g.setAttribute('stroke', col);
-    el.querySelectorAll('.led,.ant').forEach(x => x.setAttribute('fill', col));
-    el.querySelector('.gstop').setAttribute('stop-color', col);
-    [['eyeL', 76, -1], ['eyeR', 124, 1]].forEach(([cls, cx, side]) => {
-      const e = el.querySelector('.' + cls), cap = e.querySelector('.ecap'), arc = e.querySelector('.earc');
-      const o = open * (side === 1 ? 1 - FACE.sq * .6 : 1), h = Math.max(3, 28 * o), y = 93 - h / 2 + FACE.gy, x = cx - 12 + FACE.gx;
-      cap.setAttribute('x', x.toFixed(1)); cap.setAttribute('y', y.toFixed(1)); cap.setAttribute('height', h.toFixed(1)); cap.setAttribute('rx', Math.min(12, h / 2).toFixed(1));
-      cap.setAttribute('opacity', (1 - FACE.arc).toFixed(2));
-      arc.setAttribute('d', `M${(x).toFixed(1)} ${(98 + FACE.gy).toFixed(1)} Q${(x + 12).toFixed(1)} ${(80 + FACE.gy).toFixed(1)} ${(x + 24).toFixed(1)} ${(98 + FACE.gy).toFixed(1)}`);
-      arc.setAttribute('opacity', FACE.arc.toFixed(2));
-      e.setAttribute('transform', `rotate(${(FACE.tilt * 14 * -side).toFixed(1)} ${cx} 93)`);
-    });
-    const w = FACE.w + FACE.mouth * 4, m = FACE.mouth, s = FACE.smile, y0 = 123 + FACE.gy * .3, cx = 100 + FACE.gx * .4;
-    const top = y0 + s * 6 - m * 3, bot = y0 + s * 9 + m * 17 + 1;
-    el.querySelector('.mouth').setAttribute('d', `M${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${top.toFixed(1)} ${(cx + w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${bot.toFixed(1)} ${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)}Z`);
-    el.querySelectorAll('.cheek').forEach(c => c.setAttribute('opacity', FACE.cheek.toFixed(2)));
+    try { (id.startsWith('fpv-') ? SKINS[id.slice(4)] : SKINS[SKIN]).draw(el, P); } catch (e) {}
   }
 }
+// The original face, drawn from the shared expression values
+function FACEPICK_OPEN() { const d = document.getElementById('facePickBox'); return !!(d && d.open); }
+function classicDraw(el, P) {
+  const breathe = P.breathe, open = P.open, col = P.col;
+  el.querySelector('.bob').setAttribute('transform', `translate(0 ${breathe.toFixed(2)})`);
+  const g = el.querySelector('.glow'); g.setAttribute('fill', col); g.setAttribute('stroke', col);
+  el.querySelectorAll('.led,.ant').forEach(x => x.setAttribute('fill', col));
+  el.querySelector('.gstop').setAttribute('stop-color', col);
+  [['eyeL', 76, -1], ['eyeR', 124, 1]].forEach(([cls, cx, side]) => {
+    const e = el.querySelector('.' + cls), cap = e.querySelector('.ecap'), arc = e.querySelector('.earc');
+    const o = open * (side === 1 ? 1 - FACE.sq * .6 : 1), h = Math.max(3, 28 * o), y = 93 - h / 2 + FACE.gy, x = cx - 12 + FACE.gx;
+    cap.setAttribute('x', x.toFixed(1)); cap.setAttribute('y', y.toFixed(1)); cap.setAttribute('height', h.toFixed(1)); cap.setAttribute('rx', Math.min(12, h / 2).toFixed(1));
+    cap.setAttribute('opacity', (1 - FACE.arc).toFixed(2));
+    arc.setAttribute('d', `M${(x).toFixed(1)} ${(98 + FACE.gy).toFixed(1)} Q${(x + 12).toFixed(1)} ${(80 + FACE.gy).toFixed(1)} ${(x + 24).toFixed(1)} ${(98 + FACE.gy).toFixed(1)}`);
+    arc.setAttribute('opacity', FACE.arc.toFixed(2));
+    e.setAttribute('transform', `rotate(${(FACE.tilt * 14 * -side).toFixed(1)} ${cx} 93)`);
+  });
+  const w = FACE.w + FACE.mouth * 4, m = FACE.mouth, s = FACE.smile, y0 = 123 + FACE.gy * .3, cx = 100 + FACE.gx * .4;
+  const top = y0 + s * 6 - m * 3, bot = y0 + s * 9 + m * 17 + 1;
+  el.querySelector('.mouth').setAttribute('d', `M${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${top.toFixed(1)} ${(cx + w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)} Q${cx.toFixed(1)} ${bot.toFixed(1)} ${(cx - w / 2).toFixed(1)} ${(y0 - s * 3).toFixed(1)}Z`);
+  el.querySelectorAll('.cheek').forEach(c => c.setAttribute('opacity', FACE.cheek.toFixed(2)));
+}
 requestAnimationFrame(faceFrame);
-FACE_IDS.forEach(id => { const el = document.getElementById(id); if (el) { el.style.cursor = 'pointer'; el.addEventListener('click', () => { faceMood = 'happy'; moodUntil = Date.now() + 2500; blinkT = 1; updateFace(); }); } });
+// ---- Face skins: 10 faces to choose from. Every skin is drawn from the same expression values (P): eye
+// openness incl. blinks, gaze, squint, happy arcs, sad tilt, smile, live mouth level (lip-sync), cheeks, state colour.
+// The choice is saved in config.json ("face") so every device shows the same face.
+const FQ = (el, c) => el.querySelector(c);
+const FSET = (e, o) => { if (e) for (const k in o) e.setAttribute(k, typeof o[k] === 'number' ? o[k].toFixed(1) : o[k]); };
+const fcol = (el, P) => { el.querySelectorAll('.fc').forEach(e => e.setAttribute('fill', P.col)); el.querySelectorAll('.fs').forEach(e => e.setAttribute('stroke', P.col)); el.querySelectorAll('.fg').forEach(e => e.setAttribute('stop-color', P.col)); };
+const fbob = (el, P, a = 1) => FSET(FQ(el, '.bob'), {transform: `translate(0 ${(P.breathe * a).toFixed(2)})`});
+const fglow = id => `<filter id="fx${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+const fwrap = (id, inner, defs = '') => `<svg class="face" id="${id}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><defs>${fglow(id)}${defs}</defs>${inner}</svg>`;
+// capsule eyes (with happy arcs) shared by several skins
+function fEyes(el, P, L, R, y, w, hMax, rx) {
+  [['.eL', L, 1, -1], ['.eR', R, 1 - P.squint * .6, 1]].forEach(([c, cx, f, side]) => {
+    const g = FQ(el, c); if (!g) return;
+    const h = Math.max(3, hMax * P.open * f), x = cx - w / 2 + P.gx, yy = y - h / 2 + P.gy;
+    FSET(FQ(g, '.cap'), {x, y: yy, width: w, height: h, rx: Math.min(rx, h / 2), opacity: 1 - P.arc});
+    FSET(FQ(g, '.arc'), {d: `M${x} ${y + 4 + P.gy} Q${x + w / 2} ${y - 13 + P.gy} ${x + w} ${y + 4 + P.gy}`, opacity: P.arc});
+    g.setAttribute('transform', `rotate(${(P.tilt * 14 * side).toFixed(1)} ${cx} ${y})`);
+  });
+}
+const fEyeMarkup = (cls = 'fc') => `<g class="eL"><rect class="cap ${cls}"/><path class="arc fs" fill="none" stroke-width="5" stroke-linecap="round" opacity="0"/></g><g class="eR"><rect class="cap ${cls}"/><path class="arc fs" fill="none" stroke-width="5" stroke-linecap="round" opacity="0"/></g>`;
+// a mouth that is a smile/frown line when quiet and an open shape when talking
+function fMouth(m, P, cx, y, w0, k = 1) {
+  const w = w0 + P.mouth * 5 * k, o = P.mouth * 15 * k, s = P.smile;
+  if (o > 1.6) FSET(m, {d: `M${cx - w / 2} ${y - s * 3} Q${cx} ${y + s * 6 - 2} ${cx + w / 2} ${y - s * 3} Q${cx} ${y + o + 4 + s * 6} ${cx - w / 2} ${y - s * 3}Z`, 'fill-opacity': 1});
+  else FSET(m, {d: `M${cx - w / 2} ${y - s * 3} Q${cx} ${y + s * 12} ${cx + w / 2} ${y - s * 3}`, 'fill-opacity': 0});
+}
+const SKINS = {
+  classic: {name: 'Classic', about: 'The original robot with a glass visor', build: id => faceSVG(id), draw: (el, P) => classicDraw(el, P)},
+  polished: {name: 'Polished robot', about: 'Brushed metal, glass visor with a glare sweep and scanlines',
+    build: id => fwrap(id, `
+      <ellipse cx="100" cy="190" rx="50" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <line x1="100" y1="36" x2="100" y2="18" stroke="#a7afcb" stroke-width="4" stroke-linecap="round"/><circle class="fc" cx="100" cy="14" r="6" filter="url(#fx${id})"/>
+      <rect x="16" y="82" width="18" height="40" rx="8" fill="#7d86a6"/><rect x="166" y="82" width="18" height="40" rx="8" fill="#7d86a6"/>
+      <rect class="fc" x="22" y="96" width="6" height="12" rx="3"/><rect class="fc" x="172" y="96" width="6" height="12" rx="3"/>
+      <rect x="28" y="34" width="144" height="132" rx="50" fill="url(#pa${id})"/><rect x="28" y="34" width="144" height="132" rx="50" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+      <path d="M56 46 Q100 33 144 46" stroke="#fff" stroke-opacity=".8" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <rect x="36" y="56" width="128" height="90" rx="34" fill="#2a3048"/><rect x="40" y="60" width="120" height="82" rx="30" fill="url(#pb${id})"/>
+      <g clip-path="url(#pc${id})"><rect class="fc" x="40" y="60" width="120" height="82" opacity=".14"/><rect x="40" y="60" width="120" height="82" fill="url(#pd${id})"/>
+        <g filter="url(#fx${id})">${fEyeMarkup()}<path class="m fc fs" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+        <rect class="sweep" y="56" width="50" height="90" fill="url(#pe${id})" transform="skewX(-20)"/></g></g>`,
+      `<linearGradient id="pa${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f6fc"/><stop offset=".5" stop-color="#c3c9de"/><stop offset="1" stop-color="#6f7899"/></linearGradient>
+       <linearGradient id="pb${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#121a30"/><stop offset="1" stop-color="#04060d"/></linearGradient>
+       <pattern id="pd${id}" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#fff" opacity=".05"/></pattern>
+       <linearGradient id="pe${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+       <clipPath id="pc${id}"><rect x="40" y="60" width="120" height="82" rx="30"/></clipPath>`),
+    draw(el, P) { fcol(el, P); fbob(el, P); fEyes(el, P, 76, 124, 94, 22, 26, 11); fMouth(FQ(el, '.m'), P, 100 + P.gx * .4, 124 + P.gy * .3, 26); FSET(FQ(el, '.sweep'), {x: ((P.t * 40) % 260) - 60}); }},
+  buddy: {name: 'Friendly buddy', about: 'Round and glossy, big eyes with pupils and rosy cheeks',
+    build: id => fwrap(id, `
+      <ellipse cx="100" cy="190" rx="44" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <circle cx="34" cy="104" r="14" fill="#cfd6ea"/><circle cx="166" cy="104" r="14" fill="#cfd6ea"/>
+      <circle class="fc" cx="34" cy="104" r="5" filter="url(#fx${id})"/><circle class="fc" cx="166" cy="104" r="5" filter="url(#fx${id})"/>
+      <circle cx="100" cy="104" r="72" fill="url(#ba${id})"/><ellipse cx="78" cy="56" rx="26" ry="10" fill="#fff" opacity=".8" transform="rotate(-18 78 56)"/>
+      <ellipse cx="100" cy="112" rx="56" ry="44" fill="url(#bb${id})"/><ellipse class="fs" cx="100" cy="112" rx="56" ry="44" fill="none" stroke-width="2" opacity=".5"/>
+      <g filter="url(#fx${id})"><ellipse class="fc eL"/><ellipse class="fc eR"/></g>
+      <ellipse class="pL" fill="#0b1020"/><ellipse class="pR" fill="#0b1020"/><circle class="hL" r="3" fill="#fff"/><circle class="hR" r="3" fill="#fff"/>
+      <path class="m" fill="#ff8fb4" stroke="#ffd6e6" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse class="ck" cx="66" cy="130" rx="8" ry="4" fill="#ff7aa8"/><ellipse class="ck" cx="134" cy="130" rx="8" ry="4" fill="#ff7aa8"/></g>`,
+      `<radialGradient id="ba${id}" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#e3e8f5"/><stop offset="1" stop-color="#9aa4c2"/></radialGradient>
+       <radialGradient id="bb${id}" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#1b2340"/><stop offset="1" stop-color="#070a14"/></radialGradient>`),
+    draw(el, P) {
+      fcol(el, P); fbob(el, P, 1.6);
+      [['L', 80, 1], ['R', 120, 1 - P.squint * .6]].forEach(([c, cx, f]) => {
+        const ry = Math.max(1.5, 15 * P.open * f * (1 - P.arc * .6)), x = cx + P.gx * .5, y = 106 + P.gy * .6;
+        FSET(FQ(el, '.e' + c), {cx: x, cy: y, rx: 13, ry});
+        FSET(FQ(el, '.p' + c), {cx: x + P.gx * .35, cy: y + P.gy * .3, rx: 6, ry: Math.min(ry * .7, 8), opacity: ry > 5 ? 1 : 0});
+        FSET(FQ(el, '.h' + c), {cx: x + P.gx * .35 + 3, cy: y + P.gy * .3 - 4, opacity: ry > 6 ? 1 : 0});
+      });
+      fMouth(FQ(el, '.m'), P, 100 + P.gx * .3, 134, 16, .7);
+      el.querySelectorAll('.ck').forEach(c => c.setAttribute('opacity', (.35 + P.cheek * .5).toFixed(2)));
+    }},
+  holo: {name: 'Hologram', about: 'A floating ring; the mouth becomes a voice waveform',
+    build: id => { let bars = ''; for (let i = 0; i < 11; i++) bars += `<rect class="fc bar" x="${67 + i * 6}" width="4" rx="2"/>`;
+      return fwrap(id, `<ellipse class="fc" cx="100" cy="186" rx="40" ry="6" opacity=".22"/><g class="bob"><circle cx="100" cy="100" r="84" fill="url(#ha${id})"/>
+      <g filter="url(#fx${id})" fill="none"><circle class="fs r1" cx="100" cy="100" r="70" stroke-width="2.5" stroke-dasharray="300 140"/>
+      <circle class="fs r2" cx="100" cy="100" r="60" stroke-width="1.5" stroke-dasharray="6 10" opacity=".7"/><ellipse class="fs r3" cx="100" cy="100" rx="80" ry="22" stroke-width="1.5" opacity=".5"/></g>
+      <g filter="url(#fx${id})">${fEyeMarkup()}${bars}</g><circle class="fc dot" r="3.5" filter="url(#fx${id})"/></g>`,
+      `<radialGradient id="ha${id}"><stop offset="0" class="fg" stop-opacity=".25"/><stop offset="1" class="fg" stop-opacity="0"/></radialGradient>`); },
+    draw(el, P) {
+      fcol(el, P); fbob(el, P, 2);
+      const spin = P.st === 'thinking' || P.st === 'goal' ? 140 : P.st === 'sleep' || P.st === 'offline' ? 4 : 25;
+      FSET(FQ(el, '.r1'), {transform: `rotate(${P.t * spin} 100 100)`}); FSET(FQ(el, '.r2'), {transform: `rotate(${-P.t * spin * .7} 100 100)`}); FSET(FQ(el, '.r3'), {transform: `rotate(${Math.sin(P.t) * 12 - 8} 100 100)`});
+      fEyes(el, P, 80, 120, 88, 14, 20, 6);
+      el.querySelectorAll('.bar').forEach((b, i) => {
+        const mid = 1 - Math.abs(i - 5) / 6, h = 3 + (P.mouth > .02 ? mid * 24 * P.mouth * (.55 + .45 * Math.abs(Math.sin(P.t * 13 + i * 1.7))) : Math.max(0, mid * P.smile * 3) + (P.smile < -.2 ? 0 : 0));
+        FSET(b, {height: h, y: 120 - h / 2 + P.gy * .3 + (P.smile < 0 ? (Math.abs(i - 5) < 3 ? 0 : 2) * -P.smile : 0)});
+      });
+      const a = P.t * (spin > 100 ? 4 : 1.4); FSET(FQ(el, '.dot'), {cx: 100 + Math.cos(a) * 80, cy: 100 + Math.sin(a) * 22});
+    }},
+  retro: {name: 'Retro monitor', about: 'A little CRT computer with a pixel face',
+    build: id => { let px = ''; for (let y = 0; y < 9; y++) for (let x = 0; x < 15; x++) px += `<rect class="px" data-k="${x},${y}" x="${46 + x * 7.2}" y="${66 + y * 7.2}" width="6.4" height="6.4" rx="1"/>`;
+      return fwrap(id, `<ellipse cx="100" cy="190" rx="56" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <rect x="70" y="160" width="60" height="16" rx="4" fill="#a1977c"/><rect x="56" y="172" width="88" height="10" rx="4" fill="#8f856b"/>
+      <rect x="22" y="36" width="156" height="128" rx="18" fill="url(#ra${id})"/><rect x="34" y="50" width="132" height="98" rx="14" fill="#1d1f1a"/>
+      <rect x="40" y="56" width="120" height="86" rx="12" fill="#06100c"/><rect class="fc" x="40" y="56" width="120" height="86" rx="12" opacity=".1"/>
+      <g filter="url(#fx${id})">${px}</g><rect x="40" y="56" width="120" height="86" rx="12" fill="url(#rb${id})"/>
+      <circle class="fc" cx="152" cy="156" r="3"/><rect x="40" y="153" width="30" height="5" rx="2" fill="#9d927a"/></g>`,
+      `<linearGradient id="ra${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e2cf"/><stop offset="1" stop-color="#b3a88c"/></linearGradient>
+       <pattern id="rb${id}" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="1" fill="#000" opacity=".35"/></pattern>`); },
+    draw(el, P) {
+      fcol(el, P); fbob(el, P, .8);
+      const on = new Set(), gx = Math.round(P.gx / 5), gy = Math.round(P.gy / 6);
+      const eye = (x0, f) => { if (P.arc > .5) { on.add(x0 + ',' + (3 + gy)); on.add((x0 + 1) + ',' + (3 + gy)); on.add((x0 - 1) + ',' + (4 + gy)); on.add((x0 + 2) + ',' + (4 + gy)); return; }
+        const h = Math.max(1, Math.round(3 * P.open * f)); for (let y = 0; y < h; y++) for (let x = 0; x < 2; x++) on.add((x0 + x + gx) + ',' + (3 - Math.floor(h / 2) + y + gy)); };
+      eye(4, 1); eye(9, 1 - P.squint * .6);
+      const my = 7 + Math.min(0, gy);
+      if (P.mouth > .25) { const w = 2 + Math.round(P.mouth * 2); for (let x = 7 - w; x <= 7 + w; x++) on.add(x + ',' + my); for (let x = 8 - w; x <= 6 + w; x++) on.add(x + ',' + (my + 1)); }
+      else if (P.st === 'thinking') { const k = Math.floor(P.t * 3) % 4; for (let i = 0; i < k; i++) on.add((6 + i) + ',' + my); }
+      else if (P.smile < -.3) { on.add('5,' + (my + 1)); on.add('9,' + (my + 1)); for (let x = 6; x <= 8; x++) on.add(x + ',' + my); }
+      else { on.add('5,' + (my - 1)); on.add('9,' + (my - 1)); for (let x = 6; x <= 8; x++) on.add(x + ',' + my); }
+      el.querySelectorAll('.px').forEach(r => r.setAttribute('fill', on.has(r.dataset.k) ? P.col : '#0c1a14'));
+    }},
+  cat: {name: 'Cat bot', about: 'A robot cat with glowing ears, whiskers and a little w-mouth',
+    build: id => fwrap(id, `<ellipse cx="100" cy="190" rx="50" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <path d="M36 70 L50 22 L84 50Z" fill="#3a4060"/><path d="M164 70 L150 22 L116 50Z" fill="#3a4060"/>
+      <path class="fc" d="M46 60 L53 34 L72 50Z" opacity=".7" filter="url(#fx${id})"/><path class="fc" d="M154 60 L147 34 L128 50Z" opacity=".7" filter="url(#fx${id})"/>
+      <rect x="26" y="40" width="148" height="132" rx="56" fill="url(#ca${id})"/><rect x="40" y="62" width="120" height="90" rx="40" fill="#0a0d18"/>
+      <g filter="url(#fx${id})">${fEyeMarkup()}<path class="m fs" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g class="fs" stroke-width="2" opacity=".55" stroke-linecap="round"><line x1="44" y1="120" x2="20" y2="114"/><line x1="44" y1="128" x2="20" y2="130"/><line x1="156" y1="120" x2="180" y2="114"/><line x1="156" y1="128" x2="180" y2="130"/></g>
+      <ellipse class="ck" cx="62" cy="134" rx="8" ry="4" fill="#ff7aa8"/><ellipse class="ck" cx="138" cy="134" rx="8" ry="4" fill="#ff7aa8"/></g>`,
+      `<linearGradient id="ca${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a6288"/><stop offset="1" stop-color="#2b3150"/></linearGradient>`),
+    draw(el, P) {
+      fcol(el, P); fbob(el, P); fEyes(el, P, 76, 124, 98, 20, 24, 10);
+      const cx = 100 + P.gx * .4, y = 128 + P.gy * .3, o = P.mouth * 12;
+      FSET(FQ(el, '.m'), {d: o > 1.5 ? `M${cx - 10} ${y} Q${cx} ${y + o + 6} ${cx + 10} ${y} Q${cx} ${y + 2} ${cx - 10} ${y}Z` : P.smile < -.3 ? `M${cx - 9} ${y + 5} Q${cx} ${y - 2} ${cx + 9} ${y + 5}` : `M${cx - 12} ${y} Q${cx - 6} ${y + 7} ${cx} ${y} Q${cx + 6} ${y + 7} ${cx + 12} ${y}`, fill: o > 1.5 ? P.col : 'none'});
+      el.querySelectorAll('.ck').forEach(c => c.setAttribute('opacity', (.2 + P.cheek * .6).toFixed(2)));
+    }},
+  orb: {name: 'Minimal', about: 'A calm dark disc with two glowing eyes and a light ring',
+    build: id => fwrap(id, `<g class="bob"><circle cx="100" cy="100" r="78" fill="url(#oa${id})"/><circle class="fs ring" cx="100" cy="100" r="80" fill="none" stroke-width="3" filter="url(#fx${id})"/>
+      <g filter="url(#fx${id})"><ellipse class="fc eL"/><ellipse class="fc eR"/><path class="m fc fs" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></g>`,
+      `<radialGradient id="oa${id}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#232a3c"/><stop offset="1" stop-color="#0a0c13"/></radialGradient>`),
+    draw(el, P) {
+      fcol(el, P); fbob(el, P, .6);
+      FSET(FQ(el, '.ring'), {opacity: .35 + .3 * (P.mouth > .02 ? P.mouth : (Math.sin(P.t * 2) + 1) / 2)});
+      [['.eL', 78, 1], ['.eR', 122, 1 - P.squint * .6]].forEach(([c, cx, f]) => FSET(FQ(el, c), {cx: cx + P.gx * .8, cy: 90 + P.gy * .8, rx: 9, ry: Math.max(1.5, 11 * P.open * f * (1 - P.arc * .5))}));
+      fMouth(FQ(el, '.m'), P, 100 + P.gx * .5, 124 + P.gy * .3, 24, .8);
+    }},
+  astro: {name: 'Astronaut', about: 'A space helmet with a gold-rimmed visor and his face glowing inside',
+    build: id => fwrap(id, `<ellipse cx="100" cy="190" rx="54" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <rect x="44" y="150" width="112" height="34" rx="16" fill="#d9dde8"/><rect x="52" y="156" width="40" height="10" rx="4" fill="#c4372f" opacity=".8"/>
+      <circle cx="100" cy="94" r="76" fill="url(#aa${id})"/><circle cx="100" cy="94" r="76" fill="none" stroke="#9aa3bd" stroke-width="3"/>
+      <ellipse cx="100" cy="98" rx="58" ry="50" fill="#06080f" stroke="#e0b04a" stroke-width="4"/>
+      <g filter="url(#fx${id})">${fEyeMarkup()}<path class="m fc fs" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <path d="M58 78 Q72 56 100 52" stroke="#fff" stroke-opacity=".35" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <circle class="fc" cx="160" cy="54" r="5" filter="url(#fx${id})"/></g>`,
+      `<radialGradient id="aa${id}" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#aab2c8"/></radialGradient>`),
+    draw(el, P) { fcol(el, P); fbob(el, P); fEyes(el, P, 80, 120, 92, 18, 22, 9); fMouth(FQ(el, '.m'), P, 100 + P.gx * .4, 122 + P.gy * .3, 22); }},
+  blob: {name: 'Jelly', about: 'A soft wobbly jelly in his state colour, with big cartoon eyes',
+    build: id => fwrap(id, `<ellipse cx="100" cy="186" rx="62" ry="7" fill="#000" opacity=".3"/>
+      <path class="body fc" opacity=".85"/><path class="shine" fill="#fff" opacity=".35"/>
+      <g class="eyes"><ellipse class="wL" fill="#fff"/><ellipse class="wR" fill="#fff"/><circle class="pL" r="7" fill="#101320"/><circle class="pR" r="7" fill="#101320"/></g>
+      <path class="m" fill="#3b1730" stroke="#101320" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`),
+    draw(el, P) {
+      fcol(el, P);
+      const t = P.t, w = Math.sin(t * 2.2) * 4, sq = P.mouth * 4;
+      const top = 44 - w + P.breathe, L = 30 - w * .5 - sq, R = 170 + w * .5 + sq;
+      FSET(FQ(el, '.body'), {d: `M${L} 176 Q${L - 4} ${top + 40} ${100 - 30} ${top + 4} Q100 ${top - 10} ${130} ${top + 4} Q${R + 4} ${top + 40} ${R} 176 Q100 ${186 + w} ${L} 176Z`});
+      FSET(FQ(el, '.shine'), {d: `M64 ${top + 34} Q74 ${top + 14} 96 ${top + 10} Q78 ${top + 24} 72 ${top + 44}Z`});
+      [['L', 80, 1], ['R', 120, 1 - P.squint * .6]].forEach(([c, cx, f]) => {
+        const ry = Math.max(1.5, 16 * P.open * f * (1 - P.arc * .6)), y = 104 + P.gy * .5 - w * .3;
+        FSET(FQ(el, '.w' + c), {cx: cx + P.gx * .3, cy: y, rx: 14, ry});
+        FSET(FQ(el, '.p' + c), {cx: cx + P.gx * .7, cy: y + P.gy * .3, opacity: ry > 6 ? 1 : 0});
+      });
+      fMouth(FQ(el, '.m'), P, 100 + P.gx * .3, 140 - w * .2, 22, .9); FQ(el, '.m').setAttribute('fill-opacity', P.mouth * 15 > 1.6 ? 1 : 0);
+      FQ(el, '.eyes').setAttribute('transform', `rotate(${(P.tilt * 6).toFixed(1)} 100 104)`);
+    }},
+  owl: {name: 'Owl bot', about: 'Huge glowing ring eyes, ear tufts and a beak that talks',
+    build: id => fwrap(id, `<ellipse cx="100" cy="190" rx="50" ry="5" fill="#000" opacity=".3"/><g class="bob">
+      <path d="M40 60 L48 26 L74 52Z" fill="#6b5a45"/><path d="M160 60 L152 26 L126 52Z" fill="#6b5a45"/>
+      <ellipse cx="100" cy="108" rx="72" ry="74" fill="url(#wa${id})"/><path d="M52 150 Q100 186 148 150 Q100 170 52 150Z" fill="#8c7558" opacity=".6"/>
+      <circle cx="70" cy="96" r="28" fill="#f3eee4"/><circle cx="130" cy="96" r="28" fill="#f3eee4"/>
+      <circle class="fs" cx="70" cy="96" r="22" fill="#0c0f18" stroke-width="3"/><circle class="fs" cx="130" cy="96" r="22" fill="#0c0f18" stroke-width="3"/>
+      <g filter="url(#fx${id})"><circle class="fc iL"/><circle class="fc iR"/></g><circle class="kL" r="3" fill="#fff"/><circle class="kR" r="3" fill="#fff"/>
+      <path class="lidL" fill="#7d6a52"/><path class="lidR" fill="#7d6a52"/>
+      <path class="beakT" fill="#f0b544"/><path class="beakB" fill="#c98a22"/></g>`,
+      `<radialGradient id="wa${id}" cx="45%" cy="35%" r="75%"><stop offset="0" stop-color="#b59a76"/><stop offset="1" stop-color="#6e5b44"/></radialGradient>`),
+    draw(el, P) {
+      fcol(el, P); fbob(el, P);
+      [['L', 70, 1], ['R', 130, 1 - P.squint * .6]].forEach(([c, cx, f]) => {
+        const x = cx + P.gx * .6, y = 96 + P.gy * .6;
+        FSET(FQ(el, '.i' + c), {cx: x, cy: y, r: 10 + P.arc * 2}); FSET(FQ(el, '.k' + c), {cx: x + 3, cy: y - 4});
+        const lid = 1 - Math.min(1, P.open * f);   // eyelid closes from the top
+        const ly = 96 - 22 + 44 * lid, tilt = P.tilt * 8 * (c === 'L' ? 1 : -1);
+        FSET(FQ(el, '.lid' + c), {d: `M${cx - 24} ${74 - 4} L${cx + 24} ${74 - 4} L${cx + 24} ${ly - tilt} Q${cx} ${ly + 6} ${cx - 24} ${ly + tilt}Z`, opacity: lid > .04 || P.tilt > .1 ? 1 : 0});
+      });
+      const o = P.mouth * 10, cy = 126;
+      FSET(FQ(el, '.beakT'), {d: `M90 ${cy - 6} L110 ${cy - 6} L100 ${cy + 8}Z`});
+      FSET(FQ(el, '.beakB'), {d: `M93 ${cy + 2 + o * .3} L107 ${cy + 2 + o * .3} L100 ${cy + 10 + o}Z`});
+    }},
+};
+const SKIN_ORDER = ['classic', 'polished', 'buddy', 'holo', 'retro', 'cat', 'orb', 'astro', 'blob', 'owl'];
+const SKIN_DEFAULT = 'buddy';
+let SKIN = SKINS[localStorage.getItem('qwen-face')] ? localStorage.getItem('qwen-face') : SKIN_DEFAULT;
+function mountFaces() {
+  FACE_IDS.forEach(id => {
+    const w = document.getElementById(id + 'Wrap'); if (!w) return;
+    w.innerHTML = SKINS[SKIN].build(id);
+    const el = document.getElementById(id);
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', () => { faceMood = 'happy'; moodUntil = Date.now() + 2500; blinkT = 1; updateFace(); });
+  });
+  if (typeof updateFace === 'function' && S) updateFace();
+  renderFacePicker();
+}
+function setSkin(k, save) {
+  if (!SKINS[k] || k === SKIN) return; SKIN = k; localStorage.setItem('qwen-face', k); mountFaces(); renderFacePicker();
+  if (save) post('/api/names', {face: k}).catch(() => {});
+}
+function renderFacePicker() {
+  const box = document.getElementById('facePick'); if (!box) return;
+  if (!box.dataset.built) {
+    box.dataset.built = 1;
+    box.innerHTML = SKIN_ORDER.map(k => `<button class="fpk" data-face="${k}" title="${esc(SKINS[k].about)}"><span class="fpv" id="fpv-${k}Wrap"></span><span>${esc(SKINS[k].name)}</span></button>`).join('');
+    SKIN_ORDER.forEach(k => { document.getElementById('fpv-' + k + 'Wrap').innerHTML = SKINS[k].build('fpv-' + k); });
+    box.onclick = e => { const b = e.target.closest('[data-face]'); if (b) setSkin(b.dataset.face, true); };
+  }
+  box.querySelectorAll('[data-face]').forEach(b => b.classList.toggle('on', b.dataset.face === SKIN));
+}
+mountFaces();
 const SAYS = {goal: 'Checking the project against the goal…', offline: 'Qwen is offline.', sleep: 'Resting. The loop is not running.', thinking: 'Thinking…', coding: 'Writing code…', checking: 'Testing the change…',
   learning: 'Writing down a lesson…', happy: 'That one passed!', sad: 'That try failed. Learning from it…', speaking: ''};
 function updateFace() {
@@ -2432,7 +2729,7 @@ function updateFace() {
   $('#heroSay').textContent = (SAYS[st] || '') + (window.ON_STEP && st !== 'sleep' && st !== 'offline' && st !== 'goal' ? ` · plan step ${window.ON_STEP} of ${(window.PLAN_STEPS || []).length}` : '');
   const T = S && S.todo;
   const GT = goalNow();
-  document.title = (GT ? `🎯 Goal ${GT.phase === 'working' ? 'cycle' : 'review'} ${GT.cycle}/${GT.max} · ${GT.passing != null ? GT.passing + '/' + GT.checks + ' checks · ' : ''}` : '') + `${AI} · ${({goal: 'goal review', coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
+  document.title = attnPrefix() + (GT ? `🎯 Goal ${GT.phase === 'working' ? 'cycle' : 'review'} ${GT.cycle}/${GT.max} · ${GT.passing != null ? GT.passing + '/' + GT.checks + ' checks · ' : ''}` : '') + `${AI} · ${({goal: 'goal review', coding: 'coding', thinking: 'thinking', checking: 'checking', learning: 'learning', happy: 'passed!', sad: 'try failed', speaking: 'talking', sleep: 'resting', offline: 'offline'})[st] || st}` + (T ? ` · ${T.done}/${T.done + T.open}` : '');
 }
 
 // ---- speech out: one queue for everything, so Qwen never talks over himself
@@ -3314,6 +3611,72 @@ setInterval(() => { stateTick++; if (!document.hidden || isSpeaker() || stateTic
 setInterval(() => { if (codeTab === 'live') pollCode(); }, 4000);
 setInterval(pollMedia, 15000);
 setInterval(() => { if (VIEW === 'talk' || VIEW === 'live') pollMedia(); }, 6000);
+
+// ---- Attention light: one pulsing red pill on every tab while the model has something waiting for the user
+// (TODO items parked with "Needs you" or skipped after failed tries, in any project, and learning proposals).
+const ATT_KIND = {needs: '🙋 Needs your choice', skipped: '⏭ Skipped after failed tries', proposal: '🧠 Waiting for your OK'};
+function attnPrefix() { const n = (S && S.attention || []).length; return n ? `🔴 (${n}) ` : ''; }
+function attnFavicon(n) {
+  let l = document.querySelector('link[rel=icon]');
+  if (!l) { l = document.createElement('link'); l.rel = 'icon'; document.head.appendChild(l); }
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+  g.fillStyle = '#5ee7ff'; g.beginPath(); g.arc(16, 16, 12, 0, 7); g.fill();
+  if (n) { g.fillStyle = '#ff3b42'; g.beginPath(); g.arc(23, 9, 9, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText(n > 9 ? '9+' : String(n), 23, 14); }
+  l.href = c.toDataURL();
+}
+function renderAttn() {
+  const A = (S && S.attention) || [], key = JSON.stringify(A);
+  if (key === renderAttn.key) return; renderAttn.key = key;
+  $('#attnBtn').hidden = !A.length; $('#attnN').textContent = A.length;
+  $('#attnBtn').title = A.length ? `${A.length} thing${A.length > 1 ? 's' : ''} waiting for you. Click to see them.` : '';
+  if (!A.length) $('#attnPop').hidden = true;
+  attnFavicon(A.length);
+  $('#attnPop').innerHTML = `<h3>Waiting for you</h3>` + A.map((a, i) => `<button class="ai" data-ai="${i}"><b>${ATT_KIND[a.kind] || a.kind}</b>${a.project ? ` · ${esc(a.name)}` : ''}
+    <div>${esc(a.item)}</div>${a.why ? `<div class="w">${esc(a.why)}</div>` : ''}</button>`).join('');
+}
+$('#attnBtn').onclick = e => { e.stopPropagation(); $('#attnPop').hidden = !$('#attnPop').hidden; };
+document.addEventListener('click', e => { if (!e.target.closest('#attnPop,#attnBtn')) $('#attnPop').hidden = true; });
+$('#attnPop').onclick = async e => {
+  const b = e.target.closest('[data-ai]'); if (!b) return;
+  const a = ((S && S.attention) || [])[+b.dataset.ai]; if (!a) return;
+  $('#attnPop').hidden = true;
+  if (a.project && S && a.project.toLowerCase() !== S.project.toLowerCase()) {   // switch project first, like the picker does
+    $('#proj').value = a.project; $('#proj').dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 900));
+  }
+  const tab = document.querySelector(`nav button[data-v="${a.tab}"]`); if (tab) tab.click();
+  if (a.tab === 'todo') setTimeout(() => {   // bring the waiting item into view and flash it
+    const li = [...document.querySelectorAll('#todoList li')].find(x => (x.textContent || '').includes(a.item.slice(0, 60)));
+    if (li) { li.scrollIntoView({block: 'center'}); li.animate([{outline: '2px solid #ff3b42'}, {outline: '2px solid transparent'}], {duration: 1600, iterations: 2}); }
+  }, 1200);
+};
+
+// ---- Phone: fold long pages, and put the last tabs under "More"
+const PHONE = matchMedia('(max-width:760px)');
+function phoneGoalMore() {
+  let b = $('#goalMore'); const L = $('#goalStatus'); if (!L) return;
+  if (!b) { b = document.createElement('button'); b.id = 'goalMore'; L.after(b); b.onclick = () => { L.classList.toggle('showAll'); phoneGoalMore(); }; }
+  const n = L.children.length; b.classList.toggle('need', n > 10);
+  b.textContent = L.classList.contains('showAll') ? 'Show fewer' : `Show all ${n} checks`;
+}
+{
+  // Learning and Control cards fold on a phone; the first card of each stays open. Tap a heading to open or close.
+  document.querySelectorAll('#v-lessons > .card, #v-control > .card').forEach((c, i, all) => {
+    if (!c.querySelector(':scope > h2:first-child')) return;
+    c.classList.add('foldable');
+    const first = c === c.parentElement.querySelector(':scope > .card');
+    if (PHONE.matches && !first) c.classList.add('closed');
+    c.querySelector(':scope > h2:first-child').addEventListener('click', e => {
+      if (!PHONE.matches || e.target.closest('button,input,label,select,a')) return;
+      c.classList.toggle('closed');
+    });
+  });
+  // "More" shows the tabs that do not fit on a phone (Projects, Learning, History); the open tab always stays visible.
+  const nav = document.querySelector('nav'), more = document.createElement('button');
+  more.id = 'navMore'; more.type = 'button'; more.textContent = 'More ▾';
+  more.onclick = () => { const o = nav.classList.toggle('open'); more.textContent = o ? 'Less ▴' : 'More ▾'; };
+  nav.appendChild(more);
+  nav.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b && nav.classList.contains('open')) { nav.classList.remove('open'); more.textContent = 'More ▾'; } });
+}
 
 // ---------------------------------------------------------------- Setup tab
 let SU = null;

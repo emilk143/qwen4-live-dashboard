@@ -173,6 +173,11 @@ def save_names(body):
             if v and not NAME_OK.match(v):
                 return {"ok": False, "msg": "Use a short plain name (letters, numbers, spaces, - . ' and up to 24 characters)."}
             changed[cfg_key] = v
+    if "face" in body:   # the face picked on the Talk tab, so every device shows the same one
+        v = str(body.get("face") or "").strip()
+        if not re.match(r"^[a-z0-9-]{1,20}$", v):
+            return {"ok": False, "msg": "Unknown face."}
+        changed["face"] = v
     if not changed:
         return {"ok": False, "msg": "Nothing to save."}
     for k, v in changed.items():

@@ -508,6 +508,36 @@ def first_open(items):
     return None
 
 
+PARKED = re.compile(r"^\s*> (Needs you:|Blocked: skipped by the loop)")
+
+
+def running_item(project):
+    """The start of the item the loop is trying right now, read from the end of its run log (the 'Round N (attempt k): ...'
+    line that has no 'done in' / 'FAILED after' / 'Run ended' after it). None when no try is running or the log is missing."""
+    try:
+        with open(os.path.join(project, "todo-run-console.log"), "rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 200000))
+            tail = fh.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(tail):
+        if re.search(r"\]\s+(done in |FAILED after|parked:)|=== Run (ended|started)|STOPPED:", line):
+            return None
+        m = re.search(r"\] Round \d+ \(attempt \d+\): (.*?)(?:\.\.\.)?\s*(?:\[[^\]]*\])?\s*$", line)
+        if m:
+            return m.group(1).strip()[:90] or None
+    return None
+
+
+def active_open(items):
+    """The item the loop actually works on: the first unfinished one that is not parked ('> Needs you:' or
+    '> Blocked: skipped by the loop' notes), the same rule run-todo.ps1 uses. Parked items stay editable."""
+    for it in items:
+        if not it["done"] and not any(PARKED.match(n) for n in it["notes"]):
+            return it["text"]
+    return None
+
+
 def todo_view(project):
     raw, lines, _ = read_todo(project)
     items = parse_items(lines)
@@ -589,8 +619,8 @@ def undo_todo(project):
     raw, lines, nl = read_todo(project)
     loop = procs()["loop"]
     if loop and os.path.normcase(loop["project"]) == os.path.normcase(project):
-        before = first_open(parse_items(lines))
-        after = first_open(parse_items(old.decode("utf-8", "replace").split(nl)))
+        before = active_open(parse_items(lines))
+        after = active_open(parse_items(old.decode("utf-8", "replace").split(nl)))
         if before != after:
             return False, ("The loop is working on \u201c%s\u201d right now, and undoing would change that item. "
                            "Use Stop after this task first." % (before or "")[:80])
@@ -608,7 +638,7 @@ def edit_todo(project, op, body):
     if body.get("hash") and hashlib.sha1(raw).hexdigest() != body["hash"]:
         return False, "TODO.md changed since you opened it (Qwen may have checked an item off). Reloaded it: try again."
     items = parse_items(lines)
-    before = first_open(items)
+    before = active_open(items)
     k = body.get("i")
     text = (body.get("text") or "").replace("\r", " ").replace("\n", " ").strip()
     if op == "add":
@@ -688,8 +718,17 @@ def edit_todo(project, op, body):
         new[at:at] = block
     else:
         return False, "unknown edit"
-    after = first_open(parse_items(new))
-    if procs()["loop"] and os.path.normcase(procs()["loop"]["project"]) == os.path.normcase(project) and after != before:
+    after = active_open(parse_items(new))
+    looping = procs()["loop"] and os.path.normcase(procs()["loop"]["project"]) == os.path.normcase(project)
+    run = (body.get("_running") or running_item(project)) if looping else None
+    if run:
+        # The run log says which item is being tried right now: only that item is locked. Everything else, including
+        # answering a parked "Needs you" item, is fine; the loop reads TODO.md again before its next item.
+        tgt = items[k] if k is not None else None
+        if tgt and tgt["text"].startswith(run) and op in ("edit", "resolve_needs", "toggle", "delete", "split"):
+            return False, ("The loop is working on \u201c%s\u201d right now. Use Stop after this task first, "
+                           "or change it once this try ends." % tgt["text"][:80])
+    elif looping and after != before and not (op == "resolve_needs" and k is not None and items[k]["text"] != before):
         return False, ("The loop is working on \u201c%s\u201d right now, and this edit would change the current item. "
                        "Edit items further down, or use Stop after this task first." % (before or "")[:80])
     os.makedirs(BACKUPS, exist_ok=True)
