@@ -4,7 +4,47 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [1.10.0] - 2026-12-13
+## [1.11.0] - 2026-12-15
+
+Models tab
+- New Models tab (and a Local models card on the Control tab): reads this PC's graphics cards, memory and disk, and
+  lists free open GGUF models from Hugging Face that fit, with what each is good at, published coding and agent scores
+  (marked when self-reported) and real users' speed reports. Install one (size and free disk are shown first, files
+  are checked with sha256), benchmark it against the current model on a test port with four loop-style tasks, switch
+  to it, and go back to your usual mode in one click. Uninstall frees the disk; the running model can never be
+  uninstalled. Nothing runs while the TODO loop runs. For llama.cpp servers. The list is only fetched once you open
+  the tab, then refreshed every 6 hours (config `modellab`).
+
+Safety
+- Kill guard (`loop.kill_guard`, on by default): a Cline hook stops the coding agent from killing processes by name,
+  wildcard or pipeline, or by the ID of a program its task did not start (the model server, ComfyUI, the dashboard,
+  your browser...). The command is replaced by a message telling the model so, and the try carries on. A second layer
+  in the loop ends a try that still runs such a command. Only active for the loop's own Cline; a PreToolUse hook of
+  your own is never replaced. Blocked commands are logged in data/killguard.log.
+
+Dashboard
+- "N need you" light in the header (and on the browser tab and its icon) for items parked with "Needs you", items
+  skipped after failed tries in any project, and learning proposals waiting for your OK. Click one to jump to it.
+- 10 faces to choose from on the Talk tab (Choose a face); the choice is saved, so every device shows the same face.
+- You can answer a "Needs you" item, or edit any other item, while the loop runs: only the item being tried right now
+  is locked.
+- The page asks the server only for what changed (a few KB per update instead of about 100 KB), which helps on a phone.
+- Phone: one swipeable stats row, the last tabs under "More", folding cards, and a goal list that shows 10 checks first.
+- Goal checks show "not checked yet" until the first goal review, instead of 0 of N passing.
+- TODO status boxes: an item that is not done yet is an empty grey box (red read as failed).
+- A Needs-you suggestion that only points elsewhere ("split into two items below") offers the split tool, not "Use this".
+
+Loop
+- An item with "(no split)" in its text is never split into smaller items.
+- Plans may name a new file without the word "new" when the item itself says it is new, and new test files are fine.
+
+Fixed
+- Passing tries were not recorded in the try history (Windows PowerShell drops an empty argument), so the scorecard
+  under-counted first-try passes.
+- Saving the names on the Talk tab, and choosing which open tab speaks, failed with a server error.
+- After a redirect, the loop could fail to restart: the dashboard now restarts it itself.
+- A second copy of the dashboard on the same port is refused instead of sharing the port.
+
 
 ComfyUI on demand
 - For an item that needs ComfyUI, the loop now starts ComfyUI itself when it is set up and the current mode leaves it

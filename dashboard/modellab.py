@@ -581,10 +581,11 @@ def _catalog_worker():
 
 
 def auto_refresher():
-    """Keeps the list current: rebuilds it when older than CATALOG_TTL (default 6 h), checked every 10 minutes."""
+    """Keeps the list current: rebuilds it when older than CATALOG_TTL (default 6 h), checked every 10 minutes.
+    Nothing is fetched until the Models tab was opened once (view() makes the first list)."""
     while True:
         cat = _load(CATALOG_FILE, None)
-        if not cat or time.time() - cat.get("fetched", 0) > int(CFG.get("refresh_hours", 6)) * 3600:
+        if cat and time.time() - cat.get("fetched", 0) > int(CFG.get("refresh_hours", 6)) * 3600:
             refresh_catalog()
         time.sleep(600)
 
@@ -1450,7 +1451,9 @@ def uninstall(folder, confirm, force=False):
 
 
 # ------------------------------------------------------------------ HTTP glue
-def view():
+def view(fetch=True):
+    if fetch and not os.path.isfile(CATALOG_FILE) and not _catalog_job["running"] and not _catalog_job.get("error"):
+        refresh_catalog()   # first time the Models tab is opened
     sp = specs()
     r = ranked(sp)
     st = state()
@@ -1465,7 +1468,7 @@ def view():
 
 def handle_get(path, q):
     if path == "/api/models":
-        return view()
+        return view(fetch=q.get("card") != "1")   # the Control tab card never starts the first download of the list
     if path == "/api/models/job":
         return {k: JOB.get(k) for k in ("kind", "status", "log", "progress", "started", "error")}
     if path == "/api/models/installed":

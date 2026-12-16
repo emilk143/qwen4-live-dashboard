@@ -44,6 +44,7 @@ DEFAULTS = {
         "lessons_chars": 6000,
         "rules_file": "rules/code-standards.md",
         "comfy_on_demand": True,
+        "kill_guard": True,
         "max_rounds": 100,
         "plan": True,
         "learn": True,

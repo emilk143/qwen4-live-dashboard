@@ -34,23 +34,26 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 - **Always visible**: the top bar shows which Qwen 4 is loaded (quant, context, mode); the Control tab adds its size,
   vision and the llama.cpp build.
 - **History**: every try with its time and result, an ETA for the rest of the list, one-hour charts.
+- **Models**: find free open models that fit your PC, install one, benchmark it against the current model, switch,
+  and go back to your usual mode in one click.
+- **Need-you light**: a red "N need you" pill on every tab when an item waits for your answer in any project.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.10.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.11.0** · [Changelog](CHANGELOG.md) · MIT licence
 
 ## Which release should I use?
 
 Two releases are kept on the [Releases page](https://github.com/emilk143/qwen4-live-dashboard/releases):
 
-| | **1.10.0** (latest) | **1.9.0** (previous) |
+| | **1.11.0** (latest) | **1.9.0** (older, kept on purpose) |
 |---|---|---|
-| Best for | One graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
+| Best for | Most people: one graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
 | ComfyUI | Started **automatically** for items that need it (when the current mode leaves it a card), leftover jobs dropped after each try, closed again afterwards to give its memory back | Started and stopped by you (Control tab or the mode buttons); an item that needs ComfyUI waits until you start it |
 | Modes | All the modes the Setup tab makes (Normal, Fast, All GPUs, Light + ComfyUI). In All GPUs ComfyUI is never started automatically, because that mode uses its card | The same modes, switched by hand |
-| Also new | Plans with a Contract section, a code standards file for every task, project-only recipes, a goal review that sees the project's files and documents, spoken updates that no longer cut each other off | – |
+| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, and fixes (try history, saving names, redirect restart) | – |
 
 Both have everything up to 1.9.0 (Refine & Polish, Learning tab, goal mode, Play, ports). If you mostly run in
-All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.10.0 also works in that mode.
+All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.11.0 also works in that mode.
 
 ## Supported Qwen 4 models
 
@@ -189,7 +192,10 @@ For every unchecked item, the loop (`scripts/run-todo.ps1`):
    Once a day the model reviews its own failures and proposes rule or planner changes; nothing changes until you
    approve them on the **Learning** tab, which also shows a scorecard and what each lesson did.
 
-A try is also stopped if the same action repeats several times in a row. **Stop after this task** stops the loop
+Put `(no split)` in an item to keep the loop from splitting it into smaller items.
+
+A try is also stopped if the same action repeats several times in a row, or if it tries to kill processes by name
+(kill guard, `loop.kill_guard`). **Stop after this task** stops the loop
 between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the model a note for its next try.
 
 The loop uses its own Cline settings folder (`data/cline-data`) pointed at your server, so your normal Cline setup in
@@ -249,6 +255,8 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
+| `loop.kill_guard` | Stop the coding agent from killing processes by name or wildcard, or by the ID of a program its task did not start (installs `hooks/PreToolUse.js` as Cline's PreToolUse hook; a hook of your own is left alone). Default on. |
+| `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`. |
 | `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |
 | `loop.rules_file` | A rules file given in full to every coding task, before the lessons. Default `rules/code-standards.md` (complete code, logic apart from drawing, contract first, edit don't rewrite, reproduce bugs first, keep real assets). Empty to leave it out. |
 | `loop.lessons_chars` | How much of `data/lessons/lessons.md` (standing rules first, then the lessons) goes into every coding task. Default 6000 characters; 0 leaves them out. |
@@ -287,7 +295,9 @@ The TODO loop and the model server keep running while the dashboard updates.
 
 - The dashboard listens on `127.0.0.1` only. Phone access is off until you set a PIN and turn it on.
 - It sends nothing about you anywhere. The only requests it makes on its own are the update check (one anonymous
-  request to api.github.com) and the model server you configured. Downloads only start when you press Download.
+  request to api.github.com) and the model server you configured. Once you open the Models tab, it also reads
+  Hugging Face's public model list and public speed reports (huggingface.co and api.github.com, anonymous) every
+  6 hours. Downloads only start when you press Download or Install.
 - The ComfyUI installer switches comfy-cli's usage tracking off.
 - It never deletes your files: failed tries are moved to `data/rejected`, TODO.md is backed up before every edit, and
   Setup never removes existing llama.cpp builds or models.
@@ -314,6 +324,8 @@ setup-comfyui.ps1       optional ComfyUI + Comfy MCP (the Setup tab runs it)
 config.example.json     all settings with defaults (copied to config.json)
 dashboard/              the web server (Python standard library + psutil) and the page
 scripts/                the TODO loop, stop scripts, an example check script
+hooks/                  the kill guard (Cline PreToolUse hook the loop installs)
+rules/                  code-standards.md, given to every coding task
 examples/tiny-notes/    a small project to try the loop on
 data/                   created on first start: logs, lessons, backups, downloads (not in git)
 ```

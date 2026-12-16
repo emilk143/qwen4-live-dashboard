@@ -88,7 +88,7 @@
   async function bindCard() {
     const o = document.getElementById('mlOpen'); if (o) o.onclick = () => btn.click();
     const b = document.getElementById('mlBack'); if (b) b.onclick = back;
-    try { V = await getj('/api/models'); card(); } catch (e) {}
+    try { V = await getj('/api/models?card=1'); card(); } catch (e) {}
   }
 
   // ---------- render
