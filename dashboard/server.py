@@ -1402,15 +1402,28 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/stoptry":
             if not control.procs()["loop"]:
                 return self.send(200, {"ok": False, "msg": "No TODO loop is running."})
+            loop_project = (control.procs()["loop"] or {}).get("project")
+            # The dashboard restarts the loop itself: a loop started from inside stop-try.ps1 belonged to that short-lived
+            # script and could be closed with it.
             args = control.ps_script("stop-try.ps1")
-            if body.get("restart", True):
-                args.append("-Restart")
             r = subprocess.run(args, capture_output=True, timeout=120, creationflags=NO_WINDOW)
             control._cache.clear()
             proj().cache.clear()
             out = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
-            control.note("Redirect: stopped the try" + (" and restarted the loop." if body.get("restart", True) else "."))
-            return self.send(200, {"ok": r.returncode == 0, "msg": out})
+            restarted = None
+            if r.returncode == 0 and body.get("restart", True) and loop_project:
+                for _ in range(20):                       # wait until the old loop is really gone
+                    control._cache.clear()
+                    if not control.procs()["loop"]:
+                        break
+                    time.sleep(0.5)
+                ok2, msg2 = control.start_loop(loop_project)
+                restarted = ok2
+                out += "\n" + ("Restarted the loop for %s. It retries the same item from the last good code." % loop_project
+                               if ok2 else "Could not restart the loop: " + msg2)
+            control.note("Redirect: stopped the try" + (" and restarted the loop." if restarted else
+                                                        " (restart failed)." if restarted is False else "."))
+            return self.send(200, {"ok": r.returncode == 0 and restarted is not False, "msg": out, "restarted": restarted})
         if u.path == "/api/render":
             p = proj()
             if p.snap["running"]:
