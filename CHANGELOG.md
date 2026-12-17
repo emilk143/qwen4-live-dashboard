@@ -4,6 +4,28 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.12.0] - 2026-12-17
+
+Safety
+- Only Qwen Live's own pages can send it commands. Requests from other websites open in the same browser, and requests
+  that reach it through a different host name (DNS rebinding), are refused with "Blocked". Scripts on the same PC and the
+  phone page keep working.
+
+Reliability
+- After a dashboard restart during a long run, the loop now shows as running instead of "unknown" (the start of the run
+  is found further back in the log, and a running loop process counts as running).
+- The loop's todo-run.log rolls over between items once it passes 8 MB: the old part is kept as
+  todo-run.<date-time>.log and the new file starts with a "Log continued" line. Stray NUL characters are left out.
+- Finished loop windows close by themselves after 2 minutes instead of waiting for a key forever.
+- Errors that were silently skipped are written to dashboard/dashboard-errors.log, and the Control tab shows a
+  "problems" badge with the latest ones (show / mark as seen). Also at /api/errors.
+
+Dashboard
+- Game view shows the newest browser test pictures for web games (no more "no main.py" note for them).
+- The Learning tab's scorecard fits phone screens; the Talk tab's buttons wrap on phones.
+- Learning and Models tabs answer from a short cache (about 1 s to a few ms); one picture timer instead of two.
+- Fixes for pages opened before the first project state arrives (Progress and GitHub cards).
+
 ## [1.11.0] - 2026-12-15
 
 Models tab

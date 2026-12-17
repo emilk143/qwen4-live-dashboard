@@ -376,6 +376,8 @@ nav button{white-space:nowrap;padding:5px 9px}
 @media (max-width:1100px){main{grid-template-columns:1fr}.progrid{grid-template-columns:1fr}}
 table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.kv td{padding:3px 6px;border-bottom:1px solid #2a2f3a;vertical-align:top}table.kv td:first-child{color:#8b93a5;white-space:nowrap}
 /* TODO drag and drop */
+@media (max-width:600px){#v-talk .card h2{flex-wrap:wrap;row-gap:6px}}
+@media (max-width:600px){#v-lessons{grid-template-columns:minmax(0,1fr)!important} #v-lessons .lnTbl th:nth-child(6),#v-lessons .lnTbl td:nth-child(6){display:none} #v-lessons *{max-width:100%;box-sizing:border-box}}
 #todoList li .dragH{cursor:grab;color:var(--mut);width:14px;flex:0 0 14px;text-align:center;user-select:none;opacity:.6}
 #todoList li:hover .dragH{opacity:1}
 #todoList li.dragging{opacity:.4}
@@ -550,6 +552,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     </div>
     <label class="small"><input type="checkbox" class="clearBlocked"> give failed items a fresh start (clear their old "Blocked" notes)</label>
     <div class="small">Restart: if the loop is running, the current try is stopped and its half-done changes are undone (saved in data\rejected), then Qwen starts again from the first unfinished item. If Qwen itself is off, it is started first.<br>Stop after this task lets Qwen finish (or fail) the item it is on, then stops before the next one. Nothing is cut off halfway.</div>
+    <div id="errBadge" class="small" style="display:none;margin:6px 0"></div>
     <div class="ev" id="events"></div>
   </div>
   <div class="card">
@@ -799,7 +802,7 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 <section class="view ctl" id="v-lessons" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)">
   <div class="card" style="grid-column:1/-1"><h2>Scorecard <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">how well Qwen does, by kind of item, over time</span><span class="spacer"></span><button id="lnRefresh">↻</button></h2>
     <div id="lnStats" class="lnStats"></div>
-    <div class="lnScore"><div style="min-width:0"><table class="lnTbl" id="lnKinds"></table></div><div style="min-width:0"><div id="lnChart"></div><div class="small" id="lnChartNote"></div></div></div>
+    <div class="lnScore"><div style="min-width:0;overflow-x:auto"><table class="lnTbl" id="lnKinds"></table></div><div style="min-width:0"><div id="lnChart"></div><div class="small" id="lnChartNote"></div></div></div>
   </div>
   <div class="card"><h2>Waiting for your OK <span class="spacer"></span><button id="lnReview" title="Qwen reads its failed tries and proposes rule or prompt changes">🔍 Self-review now</button></h2>
     <div class="small" style="margin-bottom:6px">Once a day Qwen reads its own failures and proposes changes. Nothing is applied until you approve it.</div>
@@ -1273,7 +1276,7 @@ async function pollMedia() {
 }
 function renderGame() {
   const R = MEDIA.renders, shots = MEDIA.shots.filter(s => s.source === 'Browser test');
-  if (!selRender || !R.find(r => r.id === selRender) || (R.length && R[0].id !== selRender && Date.now() - rPickAt > 120000)) { selRender = R.length ? R[0].id : null; selFrame = 0; }
+  if (R.length ? (!selRender || !R.find(r => r.id === selRender) || (R[0].id !== selRender && Date.now() - rPickAt > 120000)) : selRender !== null) { selRender = R.length ? R[0].id : null; selFrame = 0; }
   const r = R.find(x => x.id === selRender);
   let html = '';
   if (r && r.frames.length) {
@@ -1292,9 +1295,14 @@ function renderGame() {
       <div class="cap">Earlier renders: ${R.slice(0, 8).map(x => `<a href="#" data-ri="${x.id}" style="color:${x.id === selRender ? '#fff' : 'var(--acc)'}">${x.id.slice(9, 11)}:${x.id.slice(11, 13)}${x.frames.length ? '' : ' ✗'}</a>`).join(' · ')}</div>`;
   } else if (r) {
     html += `<div class="empty">The last render did not produce a picture (the game may not start with the current code).</div><pre class="small" style="white-space:pre-wrap;max-height:160px;overflow:auto">${esc(r.log)}</pre>`;
+  } else if (shots.length) {
+    // A web game (no Python start file): the newest browser test pictures are its game view.
+    const sel = Math.min(selFrame, shots.length - 1), sh = shots[sel];
+    html += `<img class="big" id="bigFrame" src="${fileUrl(sh.path, sh.mtime)}" data-z="1">
+      <div class="cap">Newest picture from the browser test, ${ago(sh.mtime)} (${esc(sh.name)}). Web games are pictured by the loop's browser check after each try.</div>`;
   } else html += `<div class="empty">No render yet. One runs a few seconds after the dashboard starts, then after code changes (at most every 3 minutes). Press Render now for one at any time.</div>`;
   if (S && S.snap.error) html += `<div class="note">${esc(S.snap.error)}</div>`;
-  if (shots.length) html += `<h2 style="margin-top:14px">Browser test screenshots <span class="small">${ago(shots[0].mtime)}</span></h2><div class="strip">${shots.slice(0, 12).map(s => `<img src="${fileUrl(s.path, s.mtime)}" title="${esc(s.name)} · ${ago(s.mtime)}" data-z="1" style="height:84px">`).join('')}</div>`;
+  if (shots.length) html += `<h2 style="margin-top:14px">Browser test screenshots <span class="small">${ago(shots[0].mtime)}</span></h2><div class="strip">${shots.slice(0, 12).map((s, i) => `<img src="${fileUrl(s.path, s.mtime)}" title="${esc(s.name)} · ${ago(s.mtime)}" ${r && r.frames.length ? 'data-z="1"' : `data-fi="${i}" class="${i === Math.min(selFrame, shots.length - 1) ? 'on' : ''}"`} style="height:84px">`).join('')}</div>`;
   $('#gameMain').innerHTML = html;
   $('#gameMain').querySelectorAll('[data-fi]').forEach(i => i.onclick = () => { selFrame = +i.dataset.fi; FLIP = false; renderGame(); });
   const fb = $('#flipBtn'); if (fb) fb.onclick = () => { FLIP = !FLIP; renderGame(); };
@@ -1368,7 +1376,7 @@ const pgWhen = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 
 async function loadProgress() {
   try { PG = await get('/api/progress'); } catch (e) { return; }
   const n = PG.items.length;
-  $('#pgInfo').textContent = n ? `· ${S.name} · ${n} picture${n > 1 ? 's' : ''} · ${pgWhen(PG.items[0].t)} → ${pgWhen(PG.items[n - 1].t)}` : `· ${S.name}`;
+  $('#pgInfo').textContent = n ? `· ${S ? S.name : ''} · ${n} picture${n > 1 ? 's' : ''} · ${pgWhen(PG.items[0].t)} → ${pgWhen(PG.items[n - 1].t)}` : `· ${S ? S.name : ''}`;
   $('#pgSnap').disabled = PG.rendering || !PG.entry; $('#pgSnap').textContent = PG.rendering ? '📸 Taking a picture…' : '📸 Take a picture now';
   $('#pgLapse').disabled = n < 2 || PG.job.running || !PG.ffmpeg; $('#pgLapse').textContent = PG.job.running ? '🎞 Making…' : '🎞 Make timelapse';
   if (!n) {
@@ -1451,14 +1459,15 @@ let GH = null, GH_REPOS = null;
 async function loadGithub() {
   try { GH = await get('/api/github'); } catch (e) { $('#ghAcct').textContent = 'Could not check GitHub.'; return; }
   const P = GH.project, st = P.settings;
-  $('#ghBadge').textContent = st.mode === 'github' && (st.repo || P.remote) ? '· ' + S.name + ' → ' + (st.repo || P.remote) : '· ' + S.name + ' is local only';
+  const sName = S ? S.name : '';
+  $('#ghBadge').textContent = st.mode === 'github' && (st.repo || P.remote) ? '· ' + sName + ' → ' + (st.repo || P.remote) : '· ' + sName + ' is local only';
   if (!GH.gcm) { $('#ghAcct').innerHTML = 'Git Credential Manager was not found. Install <b>Git for Windows</b> (it includes it) to connect GitHub.'; $('#ghAcctBtns').innerHTML = ''; $('#ghProj').innerHTML = ''; return; }
   $('#ghAcct').innerHTML = GH.connected ? `Connected as <b>${GH.accounts.map(esc).join(', ')}</b>` : 'Not connected. Qwen works locally.';
   $('#ghAcctBtns').innerHTML = GH.connected
     ? `<button data-gh="login">Add another account</button><button data-gh="logout">Disconnect…</button>`
     : `<button class="primary" data-gh="login">Connect GitHub</button>`;
   const linked = st.mode === 'github' && (st.repo || P.remote);
-  let h = `<div class="small">Project <b>${esc(S.name)}</b>${P.branch ? ' · working branch on this PC: <code>' + esc(P.branch) + '</code>' : ''}</div>`;
+  let h = `<div class="small">Project <b>${esc(S ? S.name : '')}</b>${P.branch ? ' · working branch on this PC: <code>' + esc(P.branch) + '</code>' : ''}</div>`;
   h += `<div class="btns"><label><input type="radio" name="ghMode" value="local" ${st.mode !== 'github' ? 'checked' : ''}> Work locally only</label>
         <label><input type="radio" name="ghMode" value="github" ${st.mode === 'github' ? 'checked' : ''} ${GH.connected || P.remote ? '' : 'disabled'}> Work from GitHub</label></div>`;
   if (st.mode === 'github') {
@@ -1624,8 +1633,15 @@ async function pollSys() {
     $('#comfyStart').disabled = C.up || !C.can_start || !!SYS.busy; $('#comfyStop').disabled = !C.up; $('#comfySolo').disabled = !C.can_start || !!SYS.loop || !!SYS.busy;
     $('#comfyOpen').href = C.url;
   }
+  const ER = SYS.errors || {count: 0};
+  $('#errBadge').style.display = ER.count ? '' : 'none';
+  if (ER.count) $('#errBadge').innerHTML = `<span style="color:#ffb74d">⚠ ${ER.count} new problem${ER.count === 1 ? '' : 's'} in Qwen Live</span> · <a href="#" id="errShow">show</a> · <a href="#" id="errSeen">mark as seen</a><div id="errList" style="display:none"></div>`;
   $('#events').innerHTML = SYS.events.slice().reverse().map(e => `<div>${e.t} · ${esc(e.text)}</div>`).join('');
 }
+document.addEventListener('click', async e => {
+  if (e.target.id === 'errShow') { e.preventDefault(); const d = await get('/api/errors'); const L = $('#errList'); L.style.display = ''; L.innerHTML = d.recent.map(x => `<div>${esc(x.t)} · <b>${esc(x.where)}</b>: ${esc(x.msg)}</div>`).join('') + `<div>Full details: ${esc(d.path)}</div>`; }
+  if (e.target.id === 'errSeen') { e.preventDefault(); await post('/api/errors', {seen: true}); pollSys(); }
+});
 $('#startLoop').onclick = async () => { if (!confirm(`Start the TODO loop for ${S.name}?`)) return; const r = await post('/api/loop', {action: 'start'}); toast(r.ok ? 'Loop started in a new window.' : r.msg); pollSys(); };
 $('#stopAfter').onclick = async () => { const on = !SYS.stop_requested; await post('/api/loop', {action: 'stop_after', on}); toast(on ? 'Qwen will stop after the current task.' : 'Cancelled: the loop keeps going.'); pollSys(); };
 async function setMode(mode, name) {
@@ -3618,8 +3634,8 @@ setTimeout(() => { if (!MEDIA) pollMedia(); }, 1500);
 let stateTick = 0;
 setInterval(() => { stateTick++; if (!document.hidden || isSpeaker() || stateTick % 3 === 0) pollState(); }, 2000);
 setInterval(() => { if (codeTab === 'live') pollCode(); }, 4000);
-setInterval(pollMedia, 15000);
-setInterval(() => { if (VIEW === 'talk' || VIEW === 'live') pollMedia(); }, 6000);
+let mediaTick = 0;   // one picture timer: every 6 s on Live/Talk, every 30 s elsewhere
+setInterval(() => { mediaTick++; if (VIEW === 'talk' || VIEW === 'live' || mediaTick % 5 === 0) pollMedia(); }, 6000);
 
 // ---- Attention light: one pulsing red pill on every tab while the model has something waiting for the user
 // (TODO items parked with "Needs you" or skipped after failed tries, in any project, and learning proposals).

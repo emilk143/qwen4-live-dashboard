@@ -14,6 +14,7 @@ import mimetypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -40,6 +41,8 @@ import github  # noqa: E402
 import progress  # noqa: E402
 import comfy_status  # noqa: E402
 import modellab  # noqa: E402  (Models tab: find, install, benchmark and switch local models)
+from errlog import errlog  # noqa: E402
+import errlog as errlog_mod  # noqa: E402
 _LEARN = {"mod": None, "mtime": 0}
 
 
@@ -100,6 +103,19 @@ def slug(p):
     return re.sub(r"[^\w.-]+", "_", os.path.basename(os.path.normpath(p))) or "project"
 
 
+# Learning and Models take most of a second to build; their answers are reused for a few seconds .
+_slow_cache = {}
+
+
+def slow_cached(key, ttl, fn):
+    hit = _slow_cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _slow_cache[key] = (time.time(), val)
+    return val
+
+
 # ------------------------------------------------------------------ state per project
 class Project:
     def __init__(self, path):
@@ -138,8 +154,52 @@ class Project:
             return
         data = data[: cut + 1]
         self.log_off = start + len(data)
-        for raw in data.decode("utf-8", "replace").splitlines():
+        for raw in data.decode("utf-8", "replace").replace("\x00", "").splitlines():
             self._line(raw)
+        if start > 0 and self.log_off == size and self.run_state == "unknown":
+            self._older_run_state(start)
+        if self.run_state == "unknown":
+            # The loop process for this project is alive: it is running, whatever the log's tail says.
+            try:
+                lp = control.procs()["loop"]
+                if lp and os.path.normcase(os.path.normpath(lp["project"])) == os.path.normcase(self.path):
+                    self.run_state = "running"
+            except Exception as e:  # noqa: BLE001
+                errlog("run state check", e)
+        self.feed = self.feed[-600:]
+        self.rounds = self.rounds[-200:]
+
+    def _add(self, e):
+        e["r"] = self.rounds[-1]["round"] if self.rounds else 0
+        if self.goal and self.goal["phase"] in ("reviewing", "planning"):
+            e["g"] = self.goal["cycle"]   # goal review output (no round of its own)
+        e["n"] = len(self.rounds)
+        self.feed.append(e)
+
+    def _older_run_state(self, end):
+        """The first read only takes the log's last 3 MB. If the run's start (or end) line is further back, look for the
+        newest one there, so a dashboard restart mid-run still knows the loop is running ."""
+        pat = re.compile(rb"\] (=== Run started|=== Log continued|=== Run ended|STOPPED|All TODO items)[^\n]*")
+        step = 2 * 1024 * 1024
+        try:
+            with open(self.log, "rb") as fh:
+                pos = end
+                while pos > 0:
+                    lo = max(0, pos - step)
+                    fh.seek(lo)
+                    chunk = fh.read(pos - lo + 200)
+                    hits = list(pat.finditer(chunk))
+                    if hits:
+                        h = hits[-1]
+                        self.run_state = "running" if h.group(1) in (b"=== Run started", b"=== Log continued") else "ended"
+                        if self.run_state == "running":
+                            m = re.search(rb"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]", chunk[max(0, h.start() - 30):h.start() + 2])
+                            if m:
+                                self.run_started = m.group(1).decode()
+                        return
+                    pos = lo
+        except OSError:
+            pass
         self.feed = self.feed[-600:]
         self.rounds = self.rounds[-200:]
 
@@ -195,6 +255,10 @@ class Project:
             elif s.startswith("STOPPED: goal mode") and self.goal:
                 self.goal["phase"] = "limit" if "limit" in s else "stopped"
             r = self.rounds[-1] if self.rounds else None
+            if s.startswith("=== Log continued"):     # the loop started a fresh log file mid-run
+                self.run_state = "running"
+                m2 = re.search(r"run started (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", s)
+                self.run_started = m2.group(1) if m2 else (self.run_started or ts)
             if s.startswith("=== Run started"):
                 self.run_state = "running"
                 self.run_started = ts
@@ -591,7 +655,10 @@ def run_snapshot(p, reason, item=None, head=None):
     try:
         entry = snap_entry(p.path)
         if not entry:
-            p.snap["error"] = "no main.py (or other start file) in the project, so there is nothing to render"
+            web = any(os.path.exists(os.path.join(p.path, x)) for x in ("index.html", os.path.join("build", "web", "index.html"), "package.json"))
+            # A web game is pictured by the loop's browser test instead: Game view shows those.
+            p.snap["error"] = None if web else "no main.py (or other start file) in the project, so there is nothing to render"
+            p.snap["web"] = web
             return False
         work = os.path.join(WORK_ROOT, slug(p.path))
         if head:
@@ -680,8 +747,8 @@ def progress_watcher():
                 last[path] = head
                 if subj.startswith("Done:") or subj.startswith("Already done:"):
                     run_snapshot(p, "passed item", item=re.sub(r"^(Already )?[Dd]one:\s*", "", subj), head=head)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _e:  # noqa: BLE001
+            errlog("progress_watcher", _e)
 
 
 def snapshot_watcher():
@@ -704,8 +771,8 @@ def snapshot_watcher():
             if key != p.snap["last_key"] and time.time() - p.snap["last_try"] >= sc.get("min_interval_s", 180):
                 p.snap["last_key"] = key
                 run_snapshot(p, "code changed")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _e:  # noqa: BLE001
+            errlog("snapshot_watcher", _e)
 
 
 def log_watcher():
@@ -719,8 +786,8 @@ def log_watcher():
                 p._nfin = nfin
                 extras.record_rounds(p)
             extras.check_events(p)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _e:  # noqa: BLE001
+            errlog("log_watcher", _e)
         time.sleep(1.5)
 
 
@@ -1067,7 +1134,68 @@ class H(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    # ---- who may talk to Qwen Live: only its own pages. Other websites open in the same browser
+    # could otherwise send commands to 127.0.0.1 (cross-site requests) or reach it through a look-alike host name
+    # (DNS rebinding). Scripts on this PC (no Origin header) and the phone page (PIN) keep working.
+    def _hosts_ok(self):
+        port = self.server.server_address[1]          # the port this copy really listens on
+        ok = {"127.0.0.1", "localhost", "[::1]"}
+        if extras.LAN.get("ip"):
+            ok.add(extras.LAN["ip"])
+        try:
+            hn = socket.gethostname().lower()
+            ok |= {hn, hn + ".local", hn + ".lan", hn + ".home"}
+        except OSError:
+            pass
+        names = {h for h in ok} | {"%s:%d" % (h, port) for h in ok}
+        return names
+
+    def _request_ok(self, write):
+        host = (self.headers.get("Host") or "").strip().lower()
+        hosts = self._hosts_ok()
+        if host and host not in hosts:
+            return False, "unknown host name"
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin and origin != "null":
+            o = urllib.parse.urlparse(origin)
+            if o.scheme not in ("http", "https") or o.netloc not in hosts:
+                return False, "request from another website"
+        elif origin == "null" and write:
+            return False, "request from a sandboxed page"
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if site == "cross-site" and (write or self.path.startswith(("/api/", "/file"))):
+            return False, "request from another website"
+        return True, ""
+
     def do_GET(self):
+        ok, why = self._request_ok(False)
+        if not ok:
+            errlog("blocked GET", "%s (%s, Host %s, Origin %s)" % (why, self.path[:80], self.headers.get("Host"), self.headers.get("Origin")))
+            return self.send(403, {"error": "Blocked: " + why})
+        try:
+            return self._do_get()
+        except Exception as e:  # noqa: BLE001
+            errlog("GET " + self.path[:80], e)
+            try:
+                return self.send(500, {"error": str(e)})
+            except Exception:  # noqa: BLE001
+                return None
+
+    def do_POST(self):
+        ok, why = self._request_ok(True)
+        if not ok:
+            errlog("blocked POST", "%s (%s, Host %s, Origin %s)" % (why, self.path[:80], self.headers.get("Host"), self.headers.get("Origin")))
+            return self.send(403, {"ok": False, "error": "Blocked: " + why})
+        try:
+            return self._do_post()
+        except Exception as e:  # noqa: BLE001
+            errlog("POST " + self.path[:80], e)
+            try:
+                return self.send(500, {"ok": False, "error": str(e)})
+            except Exception:  # noqa: BLE001
+                return None
+
+    def _do_get(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         if not extras.authorized(self):
@@ -1113,12 +1241,15 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/system":
                 sysinfo = control.system()
                 sysinfo["disks"] = disks()
+                sysinfo["errors"] = errlog_mod.view()
                 return self.send(200, sysinfo)
             if u.path == "/api/todo":
                 return self.send(200, control.todo_view(p.path))
+            if u.path == "/api/errors":
+                return self.send(200, errlog_mod.view())
             if u.path == "/api/learn":
                 try:
-                    return self.send(200, dict(learn_mod().view(), ok=True))
+                    return self.send(200, slow_cached("learn", 15, lambda: dict(learn_mod().view(), ok=True)))
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": "learn.py: %s" % e})
             if u.path == "/api/about":
@@ -1207,7 +1338,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/modellab.js":
                 return self.send(200, read_bytes(os.path.join(HERE, "modellab.js")), "text/javascript; charset=utf-8")
             if u.path == "/api/models" or u.path.startswith("/api/models/"):
-                got = modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query)))
+                got = (slow_cached("models?" + u.query, 8, lambda: modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query))))
+                       if u.path == "/api/models" else modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query))))
                 return self.send(200, got) if got is not None else self.send(404, {"error": "not found"})
             if u.path == "/api/version":
                 return self.send(200, {"v": int(os.path.getmtime(os.path.join(HERE, "index.html"))),
@@ -1244,9 +1376,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, read_bytes(path), ctype)
             return self.send(404, {"error": "not found"})
         except Exception as e:  # noqa: BLE001
+            errlog("GET " + u.path, e)
             return self.send(500, {"error": str(e)})
 
-    def do_POST(self):
+    def _do_post(self):
         u = urllib.parse.urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n) if n else b""
@@ -1461,6 +1594,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True, "dupes": dupcheck(p, body.get("parts") or [body.get("text", "")])})
             except Exception as e:  # noqa: BLE001
                 return self.send(200, {"ok": False, "dupes": [], "msg": str(e)})
+        if u.path in ("/api/learn", "/api/models") or u.path.startswith("/api/models/"):
+            _slow_cache.clear()            # a change: the next view is fresh
         if u.path == "/api/learn":
             try:
                 lm = learn_mod()
@@ -1592,6 +1727,9 @@ class H(BaseHTTPRequestHandler):
             else:
                 ok, msg = False, "unknown action"
             return self.send(200, {"ok": ok, "msg": msg})
+        if u.path == "/api/errors":
+            errlog_mod.mark_seen()
+            return self.send(200, {"ok": True})
         if u.path == "/api/mode":
             ok, msg = control.request_mode(body.get("mode"), body.get("resume", False), p.path)
             return self.send(200, {"ok": ok, "msg": msg})
@@ -1754,6 +1892,7 @@ def main():
     ap.add_argument("--port", type=int)
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    errlog_mod.install_hooks()
     if a.project:
         CFG["project"] = os.path.normpath(a.project)
     else:
@@ -1799,8 +1938,8 @@ def main():
                 loop = control.procs()["loop"]
                 for path in {os.path.normpath(CFG["project"])} | ({os.path.normpath(loop["project"])} if loop else set()):
                     github.auto_push_check(path, control.note)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _e:  # noqa: BLE001
+                errlog("github_watcher", _e)
     threading.Thread(target=github_watcher, daemon=True).start()
     ThreadingHTTPServer.allow_reuse_address = False   # a second copy fails to bind instead of sharing the port
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)

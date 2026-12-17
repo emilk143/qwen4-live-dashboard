@@ -12,5 +12,6 @@ if "%~2"=="" (
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-todo.ps1" -Project "%~1" -Config "%~2"
 )
 echo.
-echo The TODO loop has finished.
-pause
+echo The TODO loop has finished. This window closes by itself in 2 minutes (press a key to close it now).
+timeout /t 120 >nul
+exit

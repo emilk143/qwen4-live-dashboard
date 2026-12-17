@@ -79,8 +79,18 @@ $checkCmd = $checkCommand.Replace('{project}', $Project).Replace('{root}', $root
 
 function Add-LogLine([string]$line) {
   for ($i = 0; $i -lt 5; $i++) {
-    try { [System.IO.File]::AppendAllText($log, $line + "`r`n", [System.Text.Encoding]::UTF8); return } catch { Start-Sleep -Milliseconds 200 }
+    try { [System.IO.File]::AppendAllText($log, ($line -replace "`0", '') + "`r`n", [System.Text.Encoding]::UTF8); return } catch { Start-Sleep -Milliseconds 200 }
   }
+}
+# Log rotation: between items, a log over 8 MB is renamed todo-run.<date-time>.log (kept, never
+# deleted) and a new todo-run.log starts with a 'Log continued' line, so the dashboard still knows the run is going.
+$script:runStartedAt = ''
+function Invoke-LogRotate {
+  try { $fi = Get-Item -LiteralPath $log -ErrorAction Stop } catch { return }
+  if ($fi.Length -lt 8MB) { return }
+  $old = Join-Path $Project ("todo-run.{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  try { Move-Item -LiteralPath $log -Destination $old -ErrorAction Stop } catch { return }
+  Add-LogLine ("[{0}] === Log continued (run started {1}; earlier lines are in {2}) ===" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $script:runStartedAt, (Split-Path $old -Leaf))
 }
 function Write-Log([string]$msg) {
   $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
@@ -902,6 +912,7 @@ function Invoke-GoalCycle {
 }
 
 Write-Log "=== Run started in $Project (model=$model plan=$Plan git=$UseGit check=$RunCheck) ==="
+$script:runStartedAt = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 if ($script:killGuardNote) { Write-Log "  kill guard: $script:killGuardNote" }
 if ($UseGit) { Initialize-Git }
 Add-QTest
@@ -1008,6 +1019,7 @@ try {
     $round++
     Write-CodeMap
     Restore-LoopTools
+    Invoke-LogRotate
     Write-Log "Round $round (attempt $attempts): $(Get-ShortText $item)$(if ($media) { '  [ComfyUI tools]' })"
     $itemText = ConvertTo-PromptText $item
     $start = Get-Date

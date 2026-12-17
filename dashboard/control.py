@@ -301,6 +301,11 @@ def watcher(get_project, append_log):
                         note("Could not restart the loop: " + msg)
         except Exception as e:  # noqa: BLE001
             note("watcher error: %s" % e)
+            try:
+                from errlog import errlog
+                errlog("control watcher", e)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 # ------------------------------------------------------------------ server launchers
