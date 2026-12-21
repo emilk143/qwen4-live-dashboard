@@ -277,7 +277,8 @@ def lan_ip():
 
 
 def is_local(handler):
-    return handler.client_address[0] in ("127.0.0.1", "::1")
+    """This PC itself. The access-from-anywhere entrance also arrives from 127.0.0.1 (Tailscale), so it never counts."""
+    return not getattr(handler, "REMOTE", False) and handler.client_address[0] in ("127.0.0.1", "::1")
 
 
 def pin_hash(pin, salt):
@@ -293,6 +294,9 @@ def set_pin(pin):
 
 
 def authorized(handler):
+    if getattr(handler, "REMOTE", False):
+        import remote
+        return remote.authorized(handler)
     if is_local(handler):
         return True
     ck = handler.headers.get("Cookie") or ""

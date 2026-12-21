@@ -37,23 +37,27 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 - **Models**: find free open models that fit your PC, install one, benchmark it against the current model, switch,
   and go back to your usual mode in one click.
 - **Need-you light**: a red "N need you" pill on every tab when an item waits for your answer in any project.
+- **Paid engines (optional)**: hand the work to DeepSeek or Claude Sonnet with your own API key and hard spending limits,
+  and fall back to your own model at the limit. Off until you switch one on.
+- **Mentor (optional)**: a bigger paid model looks at a failed try and gives your model a direction for the next one.
+- **Access from anywhere (optional)**: open the dashboard on your phone away from home through Tailscale, with a password.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.12.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.13.0** · [Changelog](CHANGELOG.md) · MIT licence
 
 ## Which release should I use?
 
 Two releases are kept on the [Releases page](https://github.com/emilk143/qwen4-live-dashboard/releases):
 
-| | **1.12.0** (latest) | **1.9.0** (older, kept on purpose) |
+| | **1.13.0** (latest) | **1.9.0** (older, kept on purpose) |
 |---|---|---|
 | Best for | Most people: one graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
 | ComfyUI | Started **automatically** for items that need it (when the current mode leaves it a card), leftover jobs dropped after each try, closed again afterwards to give its memory back | Started and stopped by you (Control tab or the mode buttons); an item that needs ComfyUI waits until you start it |
 | Modes | All the modes the Setup tab makes (Normal, Fast, All GPUs, Light + ComfyUI). In All GPUs ComfyUI is never started automatically, because that mode uses its card | The same modes, switched by hand |
-| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, fixes (try history, saving names, redirect restart), and 1.12.0's safety and reliability fixes (only its own pages can send commands, error log and badge, log roll-over, self-closing loop windows) | – |
+| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, fixes (try history, saving names, redirect restart), 1.12.0's safety and reliability fixes (only its own pages can send commands, error log and badge, log roll-over, self-closing loop windows), and 1.13.0's optional paid engines, mentor and access from anywhere, kept work between tries, and Restart moving to the project you picked | – |
 
 Both have everything up to 1.9.0 (Refine & Polish, Learning tab, goal mode, Play, ports). If you mostly run in
-All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.12.0 also works in that mode.
+All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.13.0 also works in that mode.
 
 ## Supported Qwen 4 models
 
@@ -192,6 +196,9 @@ For every unchecked item, the loop (`scripts/run-todo.ps1`):
    Once a day the model reviews its own failures and proposes rule or planner changes; nothing changes until you
    approve them on the **Learning** tab, which also shows a scorecard and what each lesson did.
 
+A try that ends without ticking its item keeps its code for the next try when your check passes with it, or when only 1 to
+3 lines starting with `FAIL` are left (`loop.keep_work`). Anything that no longer builds or starts is undone as before.
+
 Put `(no split)` in an item to keep the loop from splitting it into smaller items.
 
 A try is also stopped if the same action repeats several times in a row, or if it tries to kill processes by name
@@ -210,6 +217,26 @@ Open the **Goal** tab, describe the finished project, list checks the model can 
 out, the model reviews the project against the checks (without changing code), the loop ticks what passes with a
 short note, and adds the next items for the rest under `## Goal cycle N` in `TODO.md`. The loop stops when every
 check passes (and your `check_command`, if you set one) or a limit is reached.
+
+## Paid engines and the mentor (optional)
+
+Everything works with your local model alone. If you want a bigger model for a hard stretch, the **Control** tab has:
+
+- **Paid engines**: DeepSeek V4.1 Flash or Claude Sonnet 5.5, with your own API key from that company. Press **Add key**,
+  check the limits, then **Use this engine**. Your own model stops, and a small relay answers on its port until you press
+  **Back to your own model** or a limit is reached.
+- **Mentor**: your own model keeps doing the work; the paid model is only asked before a failed item is tried again.
+
+What to know first:
+
+- It costs real money on your account with that company. The start limits are $5 a day and $25 per project for each engine,
+  and $1 a day and $10 a month for the mentor. The answer that crosses a limit is still finished, so the total can end
+  slightly above it. Set a limit on the company's own site as well.
+- Costs are counted from the token numbers the company reports and the prices in `data/engine-prices.json` (made when you first
+  change a limit; correct it there if prices change). The company's bill is what counts.
+- Your prompts, code and tool results are sent to that company. DeepSeek's service is hosted in China.
+- It was tested with pretend providers rather than long paid runs, so start with a low limit.
+- Windows only for now, with the model server on the same PC and at least one server mode from the Setup tab to go back to.
 
 ## Refine & Polish
 
@@ -255,6 +282,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `project` | The project shown at start. |
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
+| `loop.keep_work` | Carry unfinished but working code into the next try (see above). Default on. |
 | `loop.kill_guard` | Stop the coding agent from killing processes by name or wildcard, or by the ID of a program its task did not start (installs `hooks/PreToolUse.js` as Cline's PreToolUse hook; a hook of your own is left alone). Default on. |
 | `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`. |
 | `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |
@@ -266,6 +294,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `media_folders`, `screenshot_folders` | Extra folders whose pictures and sounds show in the dashboard. `{project}` works here too. |
 | `snapshot` | Headless screenshots of pygame projects after code changes (`enabled`, `entry`, `captures`, `keys`). |
 | `lan` | Phone access on your home network with a PIN (set it on the Control tab). Off by default. |
+| `remote` | Access from anywhere through Tailscale: `enabled`, `port` (8767), `host`, and optionally `login` (only this Tailscale account may sign in). Set it on the Control tab. Off by default. |
 | `notify` | Windows notifications when an item passes or fails or the loop stops. |
 | `update_check` | Checks GitHub for a new release twice a day. Set `enabled` to false to turn it off. |
 | `data_dir` | Where everything the dashboard writes goes (default `data`). |
@@ -294,6 +323,10 @@ The TODO loop and the model server keep running while the dashboard updates.
 ## Privacy and safety
 
 - The dashboard listens on `127.0.0.1` only. Phone access is off until you set a PIN and turn it on.
+- Access from anywhere is off until you set a password and turn it on. It listens on `127.0.0.1:8767` for Tailscale Serve.
+  Only ever point Tailscale at that port: the normal port trusts this PC and has no password. Never use Tailscale Funnel.
+- Paid engines and the mentor are off by default. When you switch one on, your code and prompts go to that company
+  (api.deepseek.com or api.anthropic.com) and nowhere else. Keys are kept in Windows Credential Manager.
 - It sends nothing about you anywhere. The only requests it makes on its own are the update check (one anonymous
   request to api.github.com) and the model server you configured. Once you open the Models tab, it also reads
   Hugging Face's public model list and public speed reports (huggingface.co and api.github.com, anonymous) every
@@ -326,6 +359,7 @@ dashboard/              the web server (Python standard library + psutil) and th
 scripts/                the TODO loop, stop scripts, an example check script
 hooks/                  the kill guard (Cline PreToolUse hook the loop installs)
 rules/                  code-standards.md, given to every coding task
+tests/                  offline tests for the paid engines, the mentor and remote access
 examples/tiny-notes/    a small project to try the loop on
 data/                   created on first start: logs, lessons, backups, downloads (not in git)
 ```

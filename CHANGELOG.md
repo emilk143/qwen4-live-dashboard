@@ -4,6 +4,42 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.13.0] - 2026-12-21
+
+Paid engines (optional, off until you add a key and switch one on)
+- Control tab, Paid engines: let DeepSeek V4.1 Flash or Claude Sonnet 5.5 do the work instead of your own model, with
+  your own API key. A small relay takes the model server's port, so the loop, the planner, Cline and the chat keep working
+  as they are. Windows only for now.
+- Every engine has a daily limit and a per-project limit ($5 and $25 to start with; they can be changed, not switched
+  off). At a limit, with a refused key or an empty balance, or after a long outage, your own model starts again.
+- Keys are kept in Windows Credential Manager, never in a file or a log, and can only be added on the PC itself.
+- Tested against pretend providers (tests/test_engines.py), not with large real bills: start with a low limit and compare
+  the counted cost with the company's own usage page.
+
+Mentor (optional, off by default)
+- Before a failed item is tried again, one of those paid models reads what went wrong and gives your model a direction. It
+  can also decide on lesson proposals; anything about security, permissions, deleting or skipping checks always waits for
+  you. Own limits: calls a day, dollars a day, dollars a month.
+
+Access from anywhere (optional, off by default)
+- Control tab, Phone access (anywhere): a separate entrance with its own password for reaching the dashboard away from
+  home through Tailscale. It is not on the public internet. Keys, limits, paid engines and access settings stay PC-only.
+
+Loop
+- A try that did not finish no longer loses good work: when your check passes with it, or only 1 to 3 checks fail, the code
+  stays and the next try carries on from there (`loop.keep_work`, on by default). Needs `loop.check_command` and git.
+- Long tasks go to the coding agent in a file. Windows refuses commands over 8,191 characters, which ended such tries at once.
+- Items are split into 2 or 3 bigger pieces instead of up to 5 small ones, with code before its test; the last piece carries
+  the whole original request so nothing is dropped. An item that fits one try is not split.
+- The coding agent can leave short findings for its next try (.findings.md, kept out of git).
+- Cline's own status lines no longer count as repeated actions, and a script update waits while a try's work is kept.
+- Fixed: on a PC without a git name and email set, commits failed silently. The loop now signs its own commits there.
+
+Dashboard
+- Fixed: Restart always went back to the project the loop was already on. It now moves the loop to the project you picked,
+  and asks first. Start says which project is being worked on.
+- Fixed: server start commands that begin with a quoted path ("C:\Program Files\...") did not start.
+
 ## [1.12.0] - 2026-12-17
 
 Safety

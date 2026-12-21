@@ -682,12 +682,14 @@ def do_selfreview(a):
     return {"status": "ok", "proposals": len(props[:3]), "fails": len(fails), "answer": ans[:400] if not props else ""}
 
 
-def decide(pid, approve):
+def decide(pid, approve, by="", note=""):
     """Called by the dashboard. Approving applies the change (with a backup); rejecting only records it."""
     allp = jload(PROPOSALS, [])
     p = next((x for x in allp if x.get("id") == pid), None)
     if not p or p.get("status") != "pending":
         return False, "That proposal is not waiting any more."
+    if by:
+        p.update(by=by, by_note=note)
     if not approve:
         p.update(status="rejected", decided=now())
         jsave(PROPOSALS, allp)

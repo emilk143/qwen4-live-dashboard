@@ -45,6 +45,7 @@ DEFAULTS = {
         "rules_file": "rules/code-standards.md",
         "comfy_on_demand": True,
         "kill_guard": True,
+        "keep_work": True,
         "max_rounds": 100,
         "plan": True,
         "learn": True,
@@ -63,6 +64,7 @@ DEFAULTS = {
         "captures": [1.0, 3.0, 6.0],
     },
     "lan": {"enabled": False},
+    "remote": {"enabled": False, "port": 8767},
     "notify": True,
     "update_check": {"enabled": True, "repo": "emilk143/qwen4-live-dashboard"},
 }
@@ -93,7 +95,7 @@ RAW, CFG = load()
 
 def save(extra=()):
     """Writes back only what the user had plus keys the dashboard changed (lan, notify, project, and extra)."""
-    for k in ("lan", "notify", "project") + tuple(extra):
+    for k in ("lan", "remote", "notify", "project") + tuple(extra):
         if k in CFG:
             RAW[k] = CFG[k]
     with open(CFG_PATH, "w", encoding="utf-8") as fh:

@@ -79,6 +79,7 @@ foreach ($proj in ($projects | Select-Object -Unique)) {
 Remove-Item $stopFlag -Force -ErrorAction SilentlyContinue
 
 # ---------------------------------------------------------------- 2. model server (only one running on this PC)
+Remove-Item (Join-Path $data 'engine-state.json') -Force -ErrorAction SilentlyContinue   # a paid engine on that port is off too
 $host_ = ([Uri]$serverUrl).Host
 if ($host_ -in @('127.0.0.1', 'localhost', '::1', '0.0.0.0')) {
   $all = @(Get-CimInstance Win32_Process)

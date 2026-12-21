@@ -37,6 +37,7 @@
     "rules_file": "rules/code-standards.md",
     "comfy_on_demand": true,
     "kill_guard": true,
+    "keep_work": true,
     "max_rounds": 100,
     "plan": true,
     "learn": true,
@@ -60,6 +61,10 @@
   },
   "lan": {
     "enabled": false
+  },
+  "remote": {
+    "enabled": false,
+    "port": 8767
   },
   "notify": true,
   "update_check": {

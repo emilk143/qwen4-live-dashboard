@@ -1780,7 +1780,8 @@ async function restartQwen(startFrom) {
   const running = SYS && SYS.loop, clear = [...document.querySelectorAll('.clearBlocked')].some(c => c.checked);
   const where = startFrom ? `starting with:\n“${startFrom.slice(0, 140)}”` : 'from the first unfinished item.';
   const msg = (running ? 'Qwen is working right now. Restarting stops the current try and undoes its half-done changes (they are saved in data\\rejected).\n\n' : '') +
-    `Restart Qwen on the TODO list for ${running ? running.project.split('\\').pop() : S.name}, ${where}` +
+    (running && running.project.toLowerCase() !== S.project.toLowerCase() ? `This moves Qwen from ${running.project.split('\\').pop()} to ${S.name}.\n\n` : '') +
+    `Restart Qwen on the TODO list for ${S.name}, ${where}` +
     (clear ? '\n\nOld "Blocked" notes on unfinished items will be cleared (a backup of TODO.md is saved).' : '') +
     (SYS && SYS.mode === 'off' ? '\n\nQwen is off, so it will be started first (takes about a minute).' : '');
   if (!confirm(msg)) return;
@@ -2356,7 +2357,7 @@ async function loadLearn() {
     if (ap && !confirm('Apply this change? A backup of the lessons file is kept.')) return;
     const r = await post('/api/learn', {action: b.dataset.lp, id: b.dataset.id}); toast(r.msg); loadLessons();
   });
-  $('#lnDecided').innerHTML = d.decided.map(p => `<div>${p.status === 'approved' ? '✓' : '✕'} ${esc(p.title)} <span style="color:var(--mut)">(${esc(p.type)}, ${esc((p.decided || '').slice(5, 16))})</span></div>`).join('') || 'None yet.';
+  $('#lnDecided').innerHTML = d.decided.map(p => `<div>${p.status === 'approved' ? '✓' : '✕'} ${esc(p.title)} <span style="color:var(--mut)">(${esc(p.type)}, ${esc((p.decided || '').slice(5, 16))}${p.by ? ', by ' + esc(p.by) + (p.by_note ? ': ' + esc(p.by_note) : '') : ''})</span></div>`).join('') || 'None yet.';
   $('#lnNotes').textContent = d.planner_notes || 'None yet.';
   $('#lnPbCount').textContent = d.playbook.count + ' recipes';
   $('#lnPlaybook').innerHTML = d.playbook.recent.map(r => `<div class="lnRec"><b>${esc(r.item.slice(0, 140))}</b> <span class="small">${esc((r.kinds || []).join('/'))}${r.mins ? ', ' + r.mins + ' min' : ''}${r.attempts ? ', try ' + r.attempts : ''}</span>
@@ -3794,5 +3795,6 @@ setInterval(async () => { if (VIEW !== 'setup') return; const busy = SU && ((SU.
 document.querySelector('nav button[data-v=setup]').addEventListener('click', async () => { renderSetup(await get('/api/setup')); });
 </script>
 <script src="/modellab.js"></script>
+<script src="/paid.js"></script>
 </body>
 </html>

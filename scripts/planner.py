@@ -198,22 +198,38 @@ features or more than 3 files. For new tests copy the closest existing test{qtes
 under 30 seconds (one test file per command). Keep each step to one or two sentences."""
 
 
-SPLIT_PROMPT = """You break ONE TODO item into small pieces for a coding agent. Each piece must be finishable and checkable in ONE
-short try: ONE file, at most TWO functions in it, roughly under 40 changed lines, and ONE check command that runs in under 30
-seconds. Use the real files and functions from the context. Answer with 2 to 5 lines and nothing else, each exactly:
+SPLIT_PROMPT = """You break ONE TODO item into pieces for a coding agent. Each piece must be finishable and checkable in ONE
+try: one part of the feature that works by itself, usually one or two functions plus the place that calls them, up to about
+120 changed lines, and ONE check command that runs in under 30 seconds. Use as FEW pieces as possible: 2 is normal, 3 at most.
+Use the real files and functions from the context. Answer with 2 or 3 lines and nothing else, each exactly:
 
 - <file> :: <function or 'new function NAME' or 'new file'> :: <what to change, one or two concrete sentences> :: Check: <command> -> <the output that proves it>
 
+If one try can do the whole item, answer with ONE such line for all of it.
+
 Rules:
 - Put the pieces in the order they must be done; together they must do everything the item asks, nothing more.
-- A FEATURE item is mostly pieces that change the program's code (one feature part per piece); a test piece only goes before the
-  code piece it proves. Never answer a feature item with test pieces alone.
-- Test work is TEST FIRST: one piece writes the new test scenario (copying the closest existing test{qtest}) and its
-  check is that the test RUNS and fails or prints the missing behaviour; the next piece changes the program's code and its check is
-  that the same test passes. Never put the test and the fix in one piece.
+- Never make a separate piece for a one-line change, an import, a style rule or a call site: put it in the piece it belongs to.
+- <file> is the one main file; when the piece must also touch a second file (the place that calls it), say so in <what to change>.
+- A FEATURE item is mostly pieces that change the program's code (one feature part per piece). Never answer a feature item with
+  test pieces alone.
+- CODE FIRST, then the test: the loop runs the project check after every piece and it must pass, so a piece may never leave a
+  failing test or broken code behind for a later piece to repair. A test piece (copying the closest existing test{qtest}) comes
+  after the code it proves, and its check is that the test passes.
 - When an earlier try crashed, the FIRST piece fixes that exact error and its check is the command that crashed.
 - A check is a real command, e.g. python search_test.py -> prints SEARCH OK, or python -c "..." -> prints OK.
 - If the item does not fit the project at all, answer instead with ONE line: NEEDS YOU: <why> | Try: <option> | Try: <option>"""
+
+WHOLE_JOB = " WHOLE JOB (last step: before ticking, go through every part of the original request below, check it works, and finish any part the steps left out): "
+
+
+def add_whole_job(pieces, item):
+    """Splits can drop a part of the request, so the last piece carries the whole original item."""
+    mark = WHOLE_JOB.strip()[:22]
+    orig = str(item).split(mark)[-1].split("): ", 1)[-1] if mark in str(item) else str(item or "")
+    orig = re.sub(r"\s*\((split(?: \d+)?|no split)\)\s*$", "", orig).strip()
+    return pieces[:-1] + [pieces[-1] + WHOLE_JOB + orig[:1500]] if orig else pieces
+
 
 PIECE = re.compile(r"^\s*[-*]\s*(.+?)\s*::\s*(.+?)\s*::\s*(.+?)\s*(?:::\s*|[;,.]\s*|\s)\(?check:\s*(.+?)\s*$", re.I)
 
@@ -234,6 +250,10 @@ def check_split(ans, project, item=None):
         if re.match(r"(no change|nothing to change|just re-?run|only re-?run|verify only)", what, re.I):
             bad.append("every piece must change something; drop pieces that only re-run a check (put that check on the piece before)")
             continue
+        if re.match(r"(temporarily|(re-?store|put back|undo|revert)\b.*\b(guard|call|line|fix|branch|check|code|original))", what, re.I) or \
+                re.search(r"\btemporarily (remove|delete|disable|comment|break|revert)", what, re.I):
+            bad.append("no piece may break the program and leave the repair to another piece")
+            continue
         if "," in f or " and " in f or ";" in f:
             bad.append("one file per piece (%s)" % f)
             continue
@@ -246,8 +266,8 @@ def check_split(ans, project, item=None):
             names = {u[0] for u in py_units(path, read(path))}
             wanted = [x.strip("() ") for x in re.split(r",|/| and ", fn) if x.strip()]
             missing = [w for w in wanted if w.split(".")[-1] not in names and w.lower() not in ("module", "top level", "module level")]
-            if len(wanted) > 2:
-                bad.append("at most two functions per piece (%s)" % fn)
+            if len(wanted) > 4:
+                bad.append("at most four functions per piece (%s)" % fn)
                 continue
             if missing:
                 bad.append("%s has no function %s" % (f, ", ".join(missing)))
@@ -260,11 +280,13 @@ def check_split(ans, project, item=None):
         is_testfile.append(bool(re.search(r"(_test|_check|^test_)\w*\.py$", os.path.basename(f))))
     if bad:
         return None, "; ".join(sorted(set(bad))[:4]), pieces
-    if not 2 <= len(pieces) <= 5:
-        return None, "give 2 to 5 pieces (found %d)" % len(pieces), pieces
+    if len(pieces) == 1:   # one good piece = the item is one try
+        return "keep", "", pieces
+    if not 2 <= len(pieces) <= 3:
+        return None, "give 2 or 3 pieces, merged where they belong together (found %d)" % len(pieces), pieces
     if item is not None and is_testfile and all(is_testfile) and "test" not in features(item)["kinds"]:
         return None, "the pieces only write tests, but the item asks for a feature: most pieces must change the program's code", pieces
-    return "split", "", pieces
+    return "split", "", add_whole_job(pieces, item)
 
 
 # ---- history: every try is recorded, and items that look like past failures are split before their first try

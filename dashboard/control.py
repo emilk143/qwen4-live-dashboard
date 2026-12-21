@@ -27,6 +27,7 @@ import json
 import settings
 import backend
 import comfy
+import engine_relay
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOOP_SCRIPT = settings.LOOP_SCRIPT
@@ -188,12 +189,98 @@ def system():
         # A loop started before the flag check was added to run-todo.ps1 cannot see the flag.
         loop["sees_flag"] = loop_knows_flag()   # every loop checks the flag (and reloads itself when the script is updated)
     up = backend.status().get("up")
-    mode = (ctl["launcher"] or "running") if up else "off"
-    s.update(loop=loop, llama=pr["llama"], mode=mode, launchers=launchers_view(),
+    engines = engines_view(loop)
+    live = (engines or {}).get("live")
+    mode = live["label"] if live else (ctl["launcher"] or (last_launcher() or {}).get("label") or "running") if up else "off"
+    s.update(loop=loop, llama=pr["llama"], mode=mode, launchers=launchers_view(), engines=engines,
              model=cached("model", 10, model_view), comfy=cached("comfy", 5, comfy.status),
              stop_requested=ctl["stop_requested"], pending_mode=ctl["pending_mode"], pending_split=(ctl.get("pending_split") or {}).get("text"), resume_after=ctl["resume_after"],
              busy=ctl["busy"], events=ctl["events"][-8:], flag_file=os.path.exists(STOP_FLAG))
     return s
+
+
+# ------------------------------------------------------------------ paid engines (engine_relay.py)
+_alert_seen = [None]
+_relay_gone = {"on": None, "since": None}
+
+
+def relay_live():
+    """The paid engine that is answering on the model server's port right now, or None (your own model, or nothing)."""
+    if engine_relay.no_place():
+        return None
+    return cached("relay", 3, engine_relay.relay_health)
+
+
+def engines_view(loop=None):
+    try:
+        return cached("engines", 5, lambda: engine_relay.view(loop["project"] if loop else settings.CFG.get("project"), relay_live()))
+    except Exception as e:  # noqa: BLE001
+        from errlog import errlog
+        errlog("paid engines", e)
+        return None
+
+
+def engine_alert():
+    """A paid engine switched itself off (limit reached, key refused...): shown once in the events and the problems badge."""
+    a = engine_relay.read_json(engine_relay.ALERT, None)
+    if isinstance(a, dict) and not a.get("seen") and a.get("t") != _alert_seen[0]:
+        _alert_seen[0] = a.get("t")
+        note(a.get("text", ""))
+        from errlog import errlog
+        errlog("engine", str(a.get("text", "")))
+        _cache.pop("engines", None)
+
+
+def relay_watch(now=None):
+    """If the relay dies without going back by itself (a crash, closed by hand), your own model starts after a minute.
+    Only for a relay this dashboard has seen working, so nothing starts by itself after a PC restart."""
+    want = engine_relay.remote()
+    if ctl["busy"] or not (want or _relay_gone["on"]):
+        return
+    now = now or time.time()
+    live = relay_live()
+    if live:
+        _relay_gone.update(on=live["engine"], since=None)
+    elif not want or port_open(settings.server_port()):
+        _relay_gone.update(on=None, since=None)
+    elif _relay_gone["on"] == want:
+        _relay_gone["since"] = _relay_gone["since"] or now
+        if now - _relay_gone["since"] >= 60:
+            _relay_gone.update(on=None, since=None)
+            msg = "The relay for %s stopped working, so your own model starts again." % engine_relay.DEFAULTS[want]["label"]
+            note(msg)
+            from errlog import errlog
+            errlog("engine", msg)
+            engine_relay.set_remote(None)
+            ctl["busy"] = "starting your own model"
+            threading.Thread(target=start_default_server, daemon=True).start()
+
+
+def switch_remote(engine):
+    """Puts a paid engine on the model server's port. If it does not come up, your own model starts again."""
+    name = engine_relay.settings()[engine]["label"]
+    ctl["busy"] = "switching to " + name
+    failed = False
+    try:
+        note("Switching to %s..." % name)
+        stop_llama()
+        wait_for(lambda: not port_open(settings.server_port()), 20)
+        engine_relay.spawn(engine)
+        if wait_for(lambda: (engine_relay.relay_health() or {}).get("engine") == engine, 30):
+            ctl["launcher"] = None
+            note("%s is on. Everything done now costs money, up to your limits." % name)
+        else:
+            failed = True
+            note("%s did not start (see data\\logs\\engine-relay.log). Starting your own model again." % name)
+    except Exception as e:  # noqa: BLE001
+        failed = not llama_up()
+        note("Could not switch to %s: %s" % (name, str(e)[:200]))
+    finally:
+        ctl["busy"] = None
+        for k in ("procs", "relay", "engines"):
+            _cache.pop(k, None)
+    if failed:
+        start_default_server()
 
 
 # ------------------------------------------------------------------ loop control
@@ -221,8 +308,10 @@ def kill_tree(pid):
 
 
 def start_loop(project):
-    if procs()["loop"]:
-        return False, "A TODO loop is already running."
+    lp = procs()["loop"]
+    if lp:
+        return False, "%s is already working on %s. Press Restart to move it to the project you picked." % (
+            settings.assistant_name(), os.path.basename(lp["project"]))
     if not os.path.exists(os.path.join(project, "TODO.md")):
         return False, "That project has no TODO.md yet. Add an item first."
     if not llama_up():
@@ -255,6 +344,8 @@ def watcher(get_project, append_log):
     while True:
         time.sleep(2)
         try:
+            engine_alert()
+            relay_watch()
             pr = procs()
             loop = pr["loop"]
             if ctl["stop_requested"] and loop:
@@ -333,7 +424,12 @@ def last_launcher():
     try:
         with open(LAST, encoding="utf-8") as fh:
             d = json.load(fh)
-        return d if d.get("pid") == server_pid() else None   # only while that same server is still running
+        pid = server_pid()
+        if d.get("pid") is None and pid and not engine_relay.remote() and llama_up():
+            d["pid"] = pid              # a paid engine handed back to this mode (engine_relay.start_local)
+            with open(LAST, "w", encoding="utf-8") as fh:
+                json.dump(d, fh)
+        return d if d.get("pid") == pid else None   # only while that same server is still running
     except (OSError, ValueError):
         return None
 
@@ -372,6 +468,9 @@ def server_cmdline():
 def model_view():
     """What is loaded right now, for the top bar and the Control tab."""
     v = dict(backend.info() or {})
+    live = relay_live()
+    if live:
+        return dict(v, model=live["label"], family=None, quant=None, server="paid engine", build=None, mode="Paid engine")
     cmd = server_cmdline()
     def flag(name):
         return cmd[cmd.index(name) + 1] if name in cmd and cmd.index(name) + 1 < len(cmd) else None
@@ -410,6 +509,9 @@ def stop_llama():
     except Exception:  # noqa: BLE001
         pass
     kill_tree(top.pid)
+    engine_relay.set_remote(None)       # a paid engine that was on this port is off now too
+    _cache.pop("relay", None)
+    _cache.pop("engines", None)
 
 
 def wait_for(fn, secs):
@@ -422,7 +524,9 @@ def wait_for(fn, secs):
 
 
 def switch_mode(mode):
-    """mode: a launcher id from config.json. Stops the running model server, then runs that launcher's command."""
+    """mode: a launcher id from config.json, or "paid:<engine>". Stops the running model server, then starts that one."""
+    if str(mode).startswith("paid:"):
+        return switch_remote(mode[5:])
     l = next((x for x in launchers() if x["id"] == mode), None)
     if not l:
         note("No launcher called %s in config.json." % mode)
@@ -437,7 +541,7 @@ def switch_mode(mode):
         wait_for(lambda: not port_open(settings.server_port()), 20)
         time.sleep(2)
         cmd = os.path.expandvars(l["command"])
-        subprocess.Popen(["cmd", "/c", cmd] if os.name == "nt" else ["sh", "-c", cmd],
+        subprocess.Popen('cmd /s /c "%s"' % cmd if os.name == "nt" else ["sh", "-c", cmd],
                          creationflags=NEW_CONSOLE if os.name == "nt" else 0, cwd=settings.ROOT)
         ctl["launcher"] = l["label"]
         _cache.pop("procs", None)
@@ -461,14 +565,20 @@ def switch_mode(mode):
 
 
 def request_mode(mode, resume, project):
-    if not any(x["id"] == mode for x in launchers()):
+    paid = mode[5:] if str(mode).startswith("paid:") and mode[5:] in engine_relay.IDS else None
+    if paid:
+        lp = procs()["loop"]
+        why = engine_relay.not_ready(paid) or engine_relay.over_cap(paid, lp["project"] if lp else project)
+        if why:
+            return False, why[:1].upper() + why[1:]
+    elif not any(x["id"] == mode for x in launchers()):
         return False, "unknown launcher (add it to \"launchers\" in config.json)"
     if ctl["busy"]:
         return False, "Already busy: " + ctl["busy"]
     ctl["resume_after"] = bool(resume)
     ctl["resume_project"] = project
     loop = procs()["loop"]
-    label = next(x["label"] for x in launchers() if x["id"] == mode)
+    label = engine_relay.settings()[paid]["label"] if paid else next(x["label"] for x in launchers() if x["id"] == mode)
     if loop:
         ctl["pending_mode"] = mode
         ctl["resume_project"] = loop["project"]
@@ -834,7 +944,9 @@ def _restart_worker(project, clear, append_log, mode, start_from=None, split=Non
             if out:
                 note(out.replace("\r", "").replace("\n", " · ")[:400])
             _cache.pop("procs", None)
-            project = loop["project"]
+            # Restart works on the project picked in the dashboard, also when the loop was on another one.
+            if not same_path(project, loop["project"]):
+                note("Switching %s from %s to %s." % (settings.assistant_name(), os.path.basename(loop["project"]), os.path.basename(project)))
             wait_for(lambda: not procs()["loop"], 20)
         ctl["stop_requested"] = False
         if clear:
@@ -861,13 +973,29 @@ def _restart_worker(project, clear, append_log, mode, start_from=None, split=Non
     note("Qwen restarted on the TODO list." if ok else "Could not restart the loop: " + msg)
 
 
+def same_path(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def goal_pending(project):
+    """Goal mode is on and some checks don't pass yet: the loop goes straight to a goal review."""
+    try:
+        import goal
+        g = goal.read(project)
+        return g["exists"] and str(g["settings"].get("goal_mode", "on")).lower() in ("on", "yes", "true", "1") \
+            and any(not x.get("done") for x in g["checks"])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def restart_loop(project, clear, append_log=None, mode=None, start_from=None, split=None):
     if ctl["busy"]:
         return False, "Busy right now: " + ctl["busy"]
     if not os.path.exists(os.path.join(project, "TODO.md")):
         return False, "That project has no TODO.md yet. Add an item first."
     _, lines, _ = read_todo(project)
-    if not procs()["loop"] and first_open(parse_items(lines)) is None:
+    lp = procs()["loop"]
+    if not (lp and same_path(lp["project"], project)) and first_open(parse_items(lines)) is None and not goal_pending(project):
         return False, "Every item in this TODO list is already checked off. Add an item first."
     threading.Thread(target=_restart_worker, args=(project, bool(clear), append_log, mode, start_from, split), daemon=True).start()
     return True, "restarting"

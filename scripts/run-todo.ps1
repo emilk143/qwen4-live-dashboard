@@ -168,11 +168,11 @@ function Write-CodeMap {
   [System.IO.File]::WriteAllLines($map, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))
   if ($UseGit) {
     $ex = Join-Path $Project '.git\info\exclude'
-    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md', '.plan.md', '.plan-context.md') {
+    foreach ($n in '.codemap.md', '.split.md', '.goal-review.md', '.plan.md', '.plan-context.md', '.findings.md', '.task.md') {
       if ((Test-Path (Split-Path $ex)) -and -not ((Test-Path $ex) -and (Select-String -Path $ex -SimpleMatch $n -Quiet))) { Add-Content $ex $n }
     }
     # The helper files must not be tracked either (a project may have committed one by hand).
-    $tracked = @(Invoke-Git ls-files -- .codemap.md .split.md .goal-review.md .plan.md .plan-context.md | Where-Object { $_ })
+    $tracked = @(Invoke-Git ls-files -- .codemap.md .split.md .goal-review.md .plan.md .plan-context.md .findings.md .task.md | Where-Object { $_ })
     if ($tracked.Count -gt 0) { Invoke-Git rm -q --cached -- @tracked | Out-Null; Invoke-Git commit -q -m 'Loop: stop tracking its own helper files' | Out-Null }
   }
 }
@@ -192,7 +192,7 @@ function Test-MultiPart([string]$Item) {
   if ($Item -match '\(a\).*\(b\)|(^|\s)a\).*\sb\)') { return $true }
   if ($Item -match '(^|\s)1[.)]\s.*\s2[.)]\s') { return $true }
   if (([regex]::Matches($Item, '→|->|=>')).Count -ge 3) { return $true }
-  return ($Item.Length -gt 420)
+  return ($Item.Length -gt 1300)
 }
 # How many times an item has already been broken down: "... (split)" = 1, "... (split 2)" = 2.
 function Get-SplitDepth([string]$Item) {
@@ -237,7 +237,8 @@ function Invoke-Split([string]$Item, [string]$Why) {
         [void](Add-NeedsNote $Item $Matches[1].Trim()); if ($UseGit) { Invoke-Git add TODO.md | Out-Null; Invoke-Git commit -q -m 'Loop: item needs the user' | Out-Null }; return 'needs'
       }
       if (Set-SplitItems $Item $out) { Write-Log "  code-aware split: $($out.Count) pieces in $($cs.secs) s"; return 'split' }
-    } elseif ($cs) { Write-Log "  code-aware split gave nothing usable ($(Get-ShortText $cs.why 120)); trying the split task" }
+    } elseif ($cs -and $cs.status -eq 'keep') { Write-Log '  code-aware split: one try can do it'; return 'none' }
+    elseif ($cs) { Write-Log "  code-aware split gave nothing usable ($(Get-ShortText $cs.why 120)); trying the split task" }
   }
   $sp = "BREAK DOWN ONLY, do not change any code file and do not edit TODO.md. This TODO item needs to be broken into smaller items: $(ConvertTo-PromptText $Item) ### Why: $(ConvertTo-PromptText $Why) ### " +
     "Read .codemap.md and only the code you need. Then write the file .split.md in this folder with 2 to 4 lines, each starting with - and each ONE small change that one $tryMins-minute try can finish and test: " +
@@ -446,6 +447,7 @@ $LessonsChars = [int](Get-Opt 'lessons_chars' 6000)
 # with a message telling the model so. Other Cline use is not affected (the hook does nothing without QWEN_LOOP=1). A
 # PreToolUse hook of your own is never replaced; the loop then only stops a try that runs such a command.
 $KillGuard = [bool](Get-Opt 'kill_guard' $true)
+$KeepWork = [bool](Get-Opt 'keep_work' $true)   # carry unfinished but working code into the next try
 if ($KillGuard) {
   $env:QWEN_LOOP = '1'; $env:QWEN_KILLGUARD_LOG = Join-Path $data 'killguard.log'
   try {
@@ -506,7 +508,12 @@ function Initialize-Git {
     Invoke-Git add -A | Out-Null
     Invoke-Git commit -q -m 'Baseline before the TODO loop' | Out-Null
     Write-Log "git: created the repository with a baseline commit"
-  } elseif (@(Invoke-Git status --porcelain).Count -gt 0) {
+  }
+  if (-not (Invoke-Git config user.email)) {   # no git name on this PC: commits would fail, so the loop signs its own (your git settings stay as they are)
+    $env:GIT_AUTHOR_NAME = 'Qwen TODO loop'; $env:GIT_AUTHOR_EMAIL = 'qwen-loop@localhost'
+    $env:GIT_COMMITTER_NAME = $env:GIT_AUTHOR_NAME; $env:GIT_COMMITTER_EMAIL = $env:GIT_AUTHOR_EMAIL
+  }
+  if (@(Invoke-Git status --porcelain).Count -gt 0) {
     Invoke-Git add -A | Out-Null
     Invoke-Git commit -q -m 'Snapshot at loop start (changes made outside the loop)' | Out-Null
     Write-Log 'git: committed changes made outside the loop as a snapshot'
@@ -542,6 +549,46 @@ function Undo-FailedTry([string]$Label) {
   Write-Log "  git: undid the failed try ($($changed.Count) changed file(s) restored, $($new.Count) new file(s) moved). Saved in $dest"
 }
 
+# A try that did not finish can still be good work: it is kept for the next try when the project check passes with it, or
+# when only a few checks fail (1 to 3 lines that start with FAIL). Anything that no longer starts or builds is undone.
+# Returns @{cmd; out; green} or $null. Needs git and a check_command; loop.keep_work = false switches it off.
+function Get-KeepableWork([string[]]$CheckOut, $CheckCode, [string]$StopWhy) {
+  if (-not $KeepWork -or -not $UseGit -or -not $RunCheck -or $StopWhy -match 'KILL-GUARD') { return $null }
+  $changed = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s"?(TODO|GOAL|\.plan|\.codemap)\.md"?$' })
+  if ($changed.Count -eq 0) { return $null }
+  if ($null -eq $CheckCode) {
+    $ErrorActionPreference = 'Continue'
+    Push-Location $Project
+    Restore-LoopTools
+    $CheckOut = @(& cmd /c $checkCmd 2>&1 | ForEach-Object { "$_" })
+    $CheckCode = $LASTEXITCODE
+    Pop-Location
+    $ErrorActionPreference = 'Stop'
+  }
+  if ($CheckCode -eq 0) { return @{ cmd = $checkCmd; out = 'the check passes'; green = $true } }
+  $fails = @($CheckOut | Where-Object { $_ -match '^\s*FAIL(ED)?\b' })
+  if ($fails.Count -lt 1 -or $fails.Count -gt 3) { return $null }
+  if (($CheckOut -join "`n") -match '(?i)SyntaxError|IndentationError|ModuleNotFoundError|ImportError|Cannot find module|Parse error|build failed|FAIL(ED)?\s*:?\s*(syntax|compile|import|build)\b') { return $null }
+  return @{ cmd = $checkCmd; out = (($CheckOut | Where-Object { $_.Trim() } | Select-Object -Last 30) -join "`n"); green = $false }
+}
+# Mentor (off unless you switch it on in the dashboard): before a retry, a bigger model reads what went wrong and gives a
+# direction. mentor.py checks its own switch, key and spending limits, and answers {"skip": ...} when it may not run.
+function Get-MentorNote([string]$Item, [int]$Attempt) {
+  $mp = Join-Path $PSScriptRoot 'mentor.py'; $mc = Join-Path $data 'mentor.json'
+  if (-not (Test-Path $mp) -or -not (Test-Path $mc)) { return '' }
+  $py = Get-PythonExe; if (-not $py) { return '' }
+  $tmp = Join-Path $env:TEMP 'qwen-plan'; New-Item -ItemType Directory -Force $tmp | Out-Null
+  $itemFile = Join-Path $tmp 'mentor-item.txt'; [System.IO.File]::WriteAllText($itemFile, "$Item", (New-Object System.Text.UTF8Encoding($false)))
+  $ma = @($mp, 'rescue', '--project', $Project, '--item-file', $itemFile, '--attempt', "$Attempt"); if ($py -eq 'py') { $ma = @('-3') + $ma }
+  $ErrorActionPreference = 'Continue'
+  $last = & $py @ma 2>$null | ForEach-Object { "$_" } | Select-Object -Last 1
+  $ErrorActionPreference = 'Stop'
+  try { $r = $last | ConvertFrom-Json } catch { return '' }
+  if ($r.note) { Write-Log "  mentor ($($r.model)): $(Get-ShortText $r.note 200)"; return [string]$r.note }
+  if ($r.skip) { Write-Log "  mentor: skipped ($($r.skip))" }
+  return ''
+}
+
 # ------------------------------------------------------------------ cline
 # Stops the Cline task this loop started (only this loop's own child processes).
 function Stop-ClineTask {
@@ -558,6 +605,13 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
   $seen = @{}   # actions since the last edit: catches loops that cycle through several commands
   $extra = @()
   if ($clineDataDir) { $extra = @('--data-dir', $(if ($Media -and $mediaDataDir) { $mediaDataDir } else { $clineDataDir })) }
+  # Windows refuses a command line over 8,191 characters and the try would end in a second, so a long task goes into a file.
+  if ((ConvertTo-PromptText $Prompt).Length -gt 6500) {
+    $taskFile = Join-Path $Cwd '.task.md'
+    [System.IO.File]::WriteAllText($taskFile, ($Prompt -replace ' ### ', "`r`n`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Log "  long task ($($Prompt.Length) characters): handed over in .task.md"
+    $Prompt = 'Your whole task is written in the file .task.md in this folder. Read that file completely first (Get-Content .task.md -Raw -Encoding UTF8), then do exactly what it says, with all its rules. Do only the one TODO.md item it names, and never edit .task.md.'
+  }
   $ErrorActionPreference = 'Continue'
   & $cline -P openai -m $model -c $Cwd --thinking none --retries 5 -t $Timeout @extra (ConvertTo-PromptText $Prompt) 2>&1 |
     ForEach-Object {
@@ -565,8 +619,10 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
       if ($WatchRepeats -and -not $script:repeatStopped) {
         $plain = $s -replace '\x1b\[[0-9;]*m', ''
         if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{}; $probes = 0 }   # an edit in between means it is not stuck
+        elseif ($plain -match '^\[status\]') { }   # Cline's own notes ('Auto compacting messages') are not actions
         elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
           $action = $plain.Trim()
+          if ($action -match '^\[run_commands\]\s*Add-Content[^;|]*\.findings\.md') { return }   # writing down a finding: not a probe, not a repeat
           # Kill guard backup layer: a command that stops processes by name, wildcard or pipeline ends the try at once.
           if ($KillGuard -and $action -match '^\[run_commands\]' -and $action -match '(?i)Stop-Process\s+-(Process)?Name|taskkill.*/IM|Get-Process.*\|\s*(Stop-Process|spps|kill)\b|\bspps\b|\bkill\s+-(Process)?Name|\bpkill\b|\bkillall\b') {
             $script:repeatStopped = $true
@@ -601,7 +657,7 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
           if ($action -eq $lastAction) { $same++ } else { $lastAction = $action; $same = 1 }
           if ($same -ge ($RepeatLimit + [math]::Min(1, $Patience))) {
             $script:repeatStopped = $true
-            $script:stopWhy = "it kept repeating the same action"; Write-Log "  STOPPING this try: the same action ran $same times in a row: $(Get-ShortText $action 120)"
+            $script:stopWhy = $(if ($action -match 'Start-Sleep|sleep ') { 'it kept waiting with its own Start-Sleep commands; run a command that waits by itself and ends with a result' } else { 'it kept repeating the same action' }); Write-Log "  STOPPING this try: the same action ran $same times in a row: $(Get-ShortText $action 120)"
             Stop-ClineTask
           }
         }
@@ -920,13 +976,13 @@ $lastItem = $null; $attempts = 0; $round = 0; $skips = 0; $script:goalCycles = 0
 $script:selfStamp = (Get-Item $PSCommandPath).LastWriteTimeUtc; $script:reload = $false; $script:preSplit = @{}; $script:carryFix = $null
 try {
   while ($round -lt $MaxRounds) {
-    if ($script:carryFix -and ((Test-Path $stopFlag) -or ((Get-Item $PSCommandPath).LastWriteTimeUtc -ne $script:selfStamp)) -and $UseGit) {
-      Undo-FailedTry 'kept-work'; $script:carryFix = $null   # never leave half-done work behind when stopping or reloading
+    if ($script:carryFix -and (Test-Path $stopFlag) -and $UseGit) {
+      Undo-FailedTry 'kept-work'; $script:carryFix = $null   # never leave half-done work behind when stopping
     }
     # The loop script was updated while running (for example by update.ps1): restart into the new version here,
-    # between items, so no try is cut off.
+    # between items, so no try is cut off. While a try's work is kept for the next one, the restart waits for that try.
     $stamp = (Get-Item $PSCommandPath).LastWriteTimeUtc
-    if ($stamp -ne $script:selfStamp) {
+    if ($stamp -ne $script:selfStamp -and -not $script:carryFix) {
       $script:selfStamp = $stamp; $perr = $null
       [void][System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$perr)
       if ($perr.Count -eq 0) { Write-Log 'The loop was updated: restarting into the new version between items.'; $script:reload = $true; break }
@@ -954,6 +1010,7 @@ try {
     if ($script:carryFix -and $item -ne $script:carryFix.item -and $UseGit) { Undo-FailedTry 'kept-work'; $script:carryFix = $null }
     if ($item -eq $lastItem) { $attempts++ } else {
       $lastItem = $item; $attempts = 1; if (Test-Path $retryNote) { Remove-Item $retryNote -Force }
+      Remove-Item (Join-Path $Project '.findings.md') -Force -ErrorAction SilentlyContinue   # each item starts with an empty findings note
       $preWhy = $null
       if (-not $script:preSplit.ContainsKey($item) -and $item -notmatch '\(no split\)') {   # '(no split)' items are never pre-split
         if (Test-MultiPart $item) { $preWhy = 'It has several parts. Split it up front so each part is one try.' }
@@ -1040,6 +1097,8 @@ try {
     if ($Plan -and $attempts -gt 1 -and (Test-Path $planFile)) {
       $prevPlan = Join-Path $env:TEMP 'qwen-plan\prev-plan.md'; New-Item -ItemType Directory -Force (Split-Path $prevPlan) | Out-Null
       Copy-Item $planFile $prevPlan -Force
+      # The undone try left 'STEP n DONE' marks; copied into the new plan they would claim work that is no longer there.
+      if (-not $script:carryFix) { try { $pt = [System.IO.File]::ReadAllText($prevPlan); [System.IO.File]::WriteAllText($prevPlan, [regex]::Replace($pt, '[ \t]+-[ \t]*STEP \d+ DONE\b', ''), (New-Object System.Text.UTF8Encoding($false))) } catch { } }
     }
     $planDone = $false; Remove-Item (Join-Path $Project '.plan-context.md') -Force -ErrorAction SilentlyContinue
     if ($Plan) {
@@ -1106,6 +1165,11 @@ try {
       'Use .codemap.md in this folder to find the right files and functions (it has line numbers), and copy an existing test when you need a new one. ' +
       $(if (Test-Path (Join-Path $Project 'qtest.py')) { 'For anything you need to try in the running game (keys, frames, screenshots, pixels) use qtest.py in this folder (read its first 40 lines for the API) instead of writing probe scripts. ' } else { '' })
     if ($steerText) { $prompt += "NOTE FROM THE USER (follow it, it overrides the plan where they differ): $steerText ### " }
+    $workKept = [bool]$script:carryFix
+    if ($script:carryFix -and $script:carryFix.green) {
+      $prompt += "YOUR WORK FROM THE LAST TRY IS STILL IN THE FILES and the project check passes with it. Do not start over and do not write it again: run git diff once, compare it with the item, add only what is missing, run the check, then tick the item. ### "
+      $script:carryFix = $null
+    }
     if ($script:carryFix) {
       $prompt += "FIRST FIX THIS ERROR: the work from your previous try is still in the files, and the loop ran $($script:carryFix.cmd) which fails with: $(ConvertTo-PromptText (Get-ShortText $script:carryFix.out 1500)) ### Read the exact lines the error points to, fix that error, run $($script:carryFix.cmd) once to confirm it is gone, then carry on with the plan. Do not start over. ### "
       $script:carryFix = $null
@@ -1117,9 +1181,17 @@ try {
     $prompt += "VERIFY, DON'T REBUILD: if this feature already exists (the plan starts with ALREADY DONE, or you find it in the code), do NOT build it again and do NOT write a new test harness for it. " +
       "Confirm it with the existing tests$(if ($RunCheck) { " or the project check" }) or by reading the code, then mark the item [x] and add '(Already done - <file:line>, verified by <how>)'. If only part of it exists, build just the missing part. "
     if ($attempts -gt 1 -and (Test-Path $retryNote)) {
-      $note = ConvertTo-PromptText ((Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) -join ' / ')
-      $prompt += "A PREVIOUS TRY AT THIS ITEM FAILED and its changes were undone, so you start from the last good code. What went wrong: $note ### Use a different approach. "
+      $note = ConvertTo-PromptText ((@(Get-Content $retryNote -Encoding utf8 | Select-Object -First 5) + @(Get-Content $retryNote -Encoding utf8 | Where-Object { $_ -match '^KEPT: ' }) | Select-Object -Unique) -join ' / ')
+      if ($workKept) { $prompt += "A PREVIOUS TRY AT THIS ITEM DID NOT FINISH, BUT ITS CODE IS STILL IN THE FILES (see git diff): carry on from it. What happened: $note ### " }
+      else { $prompt += "A PREVIOUS TRY AT THIS ITEM FAILED and its changes were undone, so you start from the last good code. What went wrong: $note ### Use a different approach. " }
     }
+    if ($attempts -gt 1) {
+      $mnote = Get-MentorNote $item $attempts
+      if ($mnote) { $prompt += 'DIRECTION FROM YOUR MENTOR (a bigger model that looked at this failure; follow it unless the code proves it wrong): ' + (ConvertTo-PromptText $mnote) + ' ### ' }
+      $ff = Join-Path $Project '.findings.md'
+      if (Test-Path $ff) { $prompt += "FINDINGS FROM THE LAST TRY (do not check these again): $(ConvertTo-PromptText (Get-ShortText ((Get-Content $ff -Encoding utf8 | Select-Object -Last 12) -join ' / ') 1200)) ### " }
+    }
+    if ($UseGit) { $prompt += "When you find out something the next try should not have to find again (a cause, a value, a command that works), add one short line to .findings.md in this folder with Add-Content. " }
     $prompt += 'Keep changes small and edit only the files it needs. ' +
       $(if ($RunCheck) { "Check your work with this command (it never hangs): $checkCmd . Never wait in Start-Sleep loops. " } else { 'Test your change with a quick command that cannot hang. Never wait in Start-Sleep loops. ' }) +
       'Never delete or fully rewrite an existing source file: change it with small targeted edits. ' +
@@ -1174,7 +1246,7 @@ try {
         if ($checked) { Write-Log '  review: the work was done; Qwen ticked it' } else { Write-Log '  review: not done yet' }
       }
     }
-    $why = ''
+    $why = ''; $checkOut = @(); $checkCode = $null
     if ($script:repeatStopped) { $why = "stopped: $($script:stopWhy)" }
     elseif (-not $checked) { $why = "still unchecked (exit code $($script:taskExit))" }
     $passed = $checked -and -not $script:repeatStopped
@@ -1227,7 +1299,15 @@ try {
         Write-Log "  kept the work: $($fr.cmd) fails with: $(Get-ShortText $first 160). The next try fixes exactly this error."
         if (Test-Path $retryNote) { Add-Content $retryNote "The loop ran $($fr.cmd) after the try and it failed with: $(Get-ShortText $first 300)" -Encoding utf8 }
         $script:carryFix = @{ item = $item; cmd = $fr.cmd; out = $fr.out }
-      } elseif ($UseGit) { Undo-FailedTry ("try$attempts") }
+      } elseif ($UseGit) {
+        $kw = if ($attempts -lt $MaxAttempts) { Get-KeepableWork $checkOut $checkCode $(if ($script:repeatStopped) { $script:stopWhy } else { '' }) } else { $null }
+        if ($kw) {
+          $what = if ($kw.green) { 'the project check passes, but the item was not ticked' } else { (@($kw.out -split "`n" | Where-Object { $_ -match '^\s*FAIL' }) -join '; ') }
+          Write-Log "  kept the work: $(Get-ShortText $what 220). The next try carries on from here."
+          Add-Content $retryNote "KEPT: the code of the last try is still in the files (see git diff), it was NOT undone. Plan only what is left. Check after the try: $(Get-ShortText $what 300)" -Encoding utf8
+          $script:carryFix = @{ item = $item; cmd = $kw.cmd; out = $kw.out; green = $kw.green }
+        } else { Undo-FailedTry ("try$attempts") }
+      }
     }
   }
   if ($round -ge $MaxRounds) { Write-Log "Stopped after the -MaxRounds limit of $MaxRounds." }

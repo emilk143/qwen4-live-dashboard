@@ -30,6 +30,7 @@ import settings  # noqa: E402
 import backend  # noqa: E402
 import control  # noqa: E402
 import extras  # noqa: E402
+import remote  # noqa: E402  (access from anywhere, through Tailscale)
 import play  # noqa: E402
 import port  # noqa: E402
 import packs  # noqa: E402
@@ -44,6 +45,29 @@ import modellab  # noqa: E402  (Models tab: find, install, benchmark and switch 
 from errlog import errlog  # noqa: E402
 import errlog as errlog_mod  # noqa: E402
 _LEARN = {"mod": None, "mtime": 0}
+
+
+def mentor_mod():
+    """scripts/mentor.py (the loop runs it too)."""
+    if settings.SCRIPTS not in sys.path:
+        sys.path.insert(1, settings.SCRIPTS)
+    import mentor
+    return mentor
+
+
+def mentor_watcher():
+    """Lets the mentor look at waiting lesson proposals every 5 minutes, only when you switched that on."""
+    while True:
+        time.sleep(300)
+        try:
+            m = mentor_mod()
+            c = m.load()
+            if c["enabled"] and c["review"]:
+                done = m.review().get("done")
+                if done:
+                    control.note("Mentor: decided %d lesson proposal(s). See the Learning tab." % done)
+        except Exception as e:  # noqa: BLE001
+            errlog("mentor", e)
 
 
 def learn_mod():
@@ -1138,6 +1162,8 @@ class H(BaseHTTPRequestHandler):
     # could otherwise send commands to 127.0.0.1 (cross-site requests) or reach it through a look-alike host name
     # (DNS rebinding). Scripts on this PC (no Origin header) and the phone page (PIN) keep working.
     def _hosts_ok(self):
+        if remote.is_remote(self):
+            return remote.hosts()
         port = self.server.server_address[1]          # the port this copy really listens on
         ok = {"127.0.0.1", "localhost", "[::1]"}
         if extras.LAN.get("ip"):
@@ -1200,7 +1226,7 @@ class H(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if not extras.authorized(self):
             if u.path in ("/", "/index.html", "/login"):
-                return self.send(200, extras.LOGIN_PAGE, "text/html; charset=utf-8")
+                return self.send(200, remote.LOGIN_PAGE if remote.is_remote(self) else extras.LOGIN_PAGE, "text/html; charset=utf-8")
             return self.send(401, {"error": "PIN needed"})
         p = proj()
         try:
@@ -1210,6 +1236,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, extras.history_view(p))
             if u.path == "/api/lan":
                 return self.send(200, {**extras.lan_view(), "local": extras.is_local(self), "notify": CFG.get("notify", True)})
+            if u.path == "/api/remote":
+                return self.send(200, {**remote.view(), "local": extras.is_local(self), "remote": remote.is_remote(self)})
+            if u.path == "/api/mentor":
+                return self.send(200, mentor_mod().view())
             if u.path in ("/", "/index.html"):
                 return self.send(200, read_bytes(os.path.join(HERE, "index.html")), "text/html; charset=utf-8")
             if u.path == "/api/state":
@@ -1335,8 +1365,8 @@ class H(BaseHTTPRequestHandler):
                 for r, _, fs in os.walk(d):
                     files += [os.path.relpath(os.path.join(r, f), d) for f in fs]
                 return self.send(200, {"patch": patch, "files": files})
-            if u.path == "/modellab.js":
-                return self.send(200, read_bytes(os.path.join(HERE, "modellab.js")), "text/javascript; charset=utf-8")
+            if u.path in ("/modellab.js", "/paid.js"):
+                return self.send(200, read_bytes(os.path.join(HERE, u.path[1:])), "text/javascript; charset=utf-8")
             if u.path == "/api/models" or u.path.startswith("/api/models/"):
                 got = (slow_cached("models?" + u.query, 8, lambda: modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query))))
                        if u.path == "/api/models" else modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query))))
@@ -1382,7 +1412,20 @@ class H(BaseHTTPRequestHandler):
     def _do_post(self):
         u = urllib.parse.urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
+        if remote.is_remote(self) and n > (200000000 if extras.authorized(self) else 4096):
+            self.close_connection = True
+            return self.send(413, {"ok": False, "msg": "Too large."})
         raw = self.rfile.read(n) if n else b""
+        if remote.is_remote(self) and u.path == "/api/login":
+            try:
+                pw = json.loads(raw or b"{}").get("password", "")
+            except (ValueError, AttributeError):
+                pw = ""
+            tok, msg = remote.login(self, str(pw))
+            return self.send(200, {"ok": bool(tok), "msg": "" if tok else msg}, extra={"Set-Cookie": remote.cookie(tok)} if tok else None)
+        if remote.is_remote(self) and u.path == "/api/logout":
+            remote.logout(self)
+            return self.send(200, {"ok": True}, extra={"Set-Cookie": remote.cookie(None)})
         if u.path == "/api/login":
             try:
                 pin = json.loads(raw or b"{}").get("pin", "")
@@ -1396,6 +1439,27 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"error": "PIN needed"})
         if u.path in ("/api/lan", "/api/lan/firewall") and not extras.is_local(self):
             return self.send(403, {"ok": False, "msg": "Phone access can only be changed on the PC itself."})
+        if u.path == "/api/remote":
+            if not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "Access from anywhere can only be changed on the PC itself."})
+            b, ok, msg = json.loads(raw or b"{}"), True, ""
+            if b.get("sign_out_all"):
+                remote.sign_out_all()
+            if "host" in b:
+                ok, msg = remote.set_host(b["host"])
+            if ok and "password" in b:
+                if not 10 <= len(str(b["password"])) <= 200:
+                    return self.send(200, {"ok": False, "msg": "Use a password of at least 10 characters."})
+                remote.set_password(str(b["password"]))
+            if ok and "enabled" in b:
+                c = remote.cfg()
+                if b["enabled"]:
+                    ok, msg = remote.start()
+                else:
+                    remote.stop()
+                c["enabled"] = bool(b["enabled"]) and ok
+                extras.save_cfg()
+            return self.send(200, {**remote.view(), "ok": ok, "msg": msg})
         if u.path == "/api/lan":
             b = json.loads(raw or b"{}")
             c = extras.lan_cfg()
@@ -1730,7 +1794,33 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/errors":
             errlog_mod.mark_seen()
             return self.send(200, {"ok": True})
+        if u.path in ("/api/paid", "/api/mentor"):
+            if not extras.is_local(self) and body.get("action") != "seen":
+                return self.send(403, {"ok": False, "msg": "Keys, limits and the mentor can only be changed on the PC itself."})
+            er, a = control.engine_relay, body.get("action")
+            if u.path == "/api/mentor":
+                if a == "review":
+                    r = mentor_mod().review()
+                    ok, msg = "why" not in r, r.get("why") or "%d proposal(s) decided." % r["done"]
+                else:
+                    ok, msg = mentor_mod().save(body)
+            elif a == "caps":
+                ok, msg = er.set_caps(body.get("engine"), body.get("day"), body.get("project"))
+            elif a == "key" and body.get("engine") in er.API_IDS:
+                ok, msg = er.keystore.put(er.KEY_NAME[body["engine"]], str(body.get("key") or ""))
+            elif a == "forget" and body.get("engine") in er.API_IDS:
+                ok = er.keystore.delete(er.KEY_NAME[body["engine"]])
+                msg = "The key is removed from this PC." if ok else "There was no saved key."
+            elif a == "seen":
+                er.clear_alert()
+                ok, msg = True, ""
+            else:
+                ok, msg = False, "unknown action"
+            control._cache.pop("engines", None)
+            return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/mode":
+            if str(body.get("mode")).startswith("paid:") and not extras.is_local(self):
+                return self.send(403, {"ok": False, "msg": "A paid engine can only be switched on at the PC itself."})
             ok, msg = control.request_mode(body.get("mode"), body.get("resume", False), p.path)
             return self.send(200, {"ok": ok, "msg": msg})
         if u.path == "/api/breakdown":
@@ -1760,6 +1850,7 @@ class H(BaseHTTPRequestHandler):
                 r = subprocess.run(control.ps_script("stop-everything.ps1"), capture_output=True, timeout=180,
                                    creationflags=NO_WINDOW)
                 out = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
+                control.engine_relay.set_remote(None)
                 control.note("Stop everything: done.")
             finally:
                 control.ctl["busy"] = None
@@ -1941,12 +2032,16 @@ def main():
             except Exception as _e:  # noqa: BLE001
                 errlog("github_watcher", _e)
     threading.Thread(target=github_watcher, daemon=True).start()
+    threading.Thread(target=mentor_watcher, daemon=True).start()
     ThreadingHTTPServer.allow_reuse_address = False   # a second copy fails to bind instead of sharing the port
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     lc = CFG.get("lan", {})
     if lc.get("enabled") and lc.get("pin_hash"):
         ok, msg = extras.start_lan()
         print("Phone access: %s" % msg, flush=True)
+    if CFG.get("remote", {}).get("enabled"):
+        ok, msg = remote.start()
+        print("Access from anywhere: %s" % ("on, " + msg if ok else msg), flush=True)
     srv.daemon_threads = True
     print("Qwen Live %s: http://127.0.0.1:%d   (project: %s)" % (settings.version(), port, CFG["project"]), flush=True)
     print("Model server: %s   Close this window to stop the dashboard (the TODO loop keeps running)." % settings.server_url(), flush=True)

@@ -7,3 +7,4 @@ __pycache__/
 todo-run*.log
 .plan.md
 tools-backup/
+dashboard/dashboard-errors.log*
