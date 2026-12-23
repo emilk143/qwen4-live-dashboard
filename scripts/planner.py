@@ -307,10 +307,53 @@ def features(item):
             "parts": len(re.findall(r"\(\w\)|\b\d[.)]\s|->|→|;", item)), "split": bool(re.search(r"\(split(?: \d+)?\)", item))}
 
 
-def history_add(project, item, result, mins, why, attempt):
+def model_now(url="http://127.0.0.1:8080"):
+    """Name of the model that answers right now, or "" when nothing does."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=5) as r:
+            m = str(((json.load(r).get("data") or [{}])[0]).get("id") or "")
+        return re.sub(r"\.gguf$", "", re.split(r"[\\/]", m)[-1], flags=re.I)[:80]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _item_key(project, item):
+    return os.path.basename(project.rstrip("\\/")) + "|" + item[:400]
+
+
+def note_model(project, item, url):
+    """Planning starts a try: remember which model is running, so the try's result gets the right name even when the
+    server is down or another model runs by the time the result is written."""
+    m = model_now(url)
+    if m:
+        try:
+            os.makedirs(os.path.dirname(HIST), exist_ok=True)
+            with open(os.path.join(os.path.dirname(HIST), "current-model.json"), "w", encoding="utf-8") as fh:
+                json.dump({"key": _item_key(project, item), "model": m}, fh)
+        except OSError:
+            pass
+
+
+def tried_by(project, item, url):
+    """(model, model at the end when another one took over) of the try that just finished."""
+    now, start = model_now(url), ""
+    try:
+        with open(os.path.join(os.path.dirname(HIST), "current-model.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+        start = d["model"] if d.get("key") == _item_key(project, item) else ""
+    except (OSError, ValueError, KeyError):
+        pass
+    return start or now, now if start and now and now != start else ""
+
+
+def history_add(project, item, result, mins, why, attempt, model="", model_end=""):
     os.makedirs(os.path.dirname(HIST), exist_ok=True)
     row = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "project": os.path.basename(project.rstrip("\\/")), "item": item[:400],
            "result": result, "mins": mins, "why": (why or "")[:200], "attempt": attempt, **features(item)}
+    if model:   # which model did this try, for the Models used card
+        row["model"] = model
+    if model_end:
+        row["model_end"] = model_end
     with open(HIST, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row) + "\n")
     return row
@@ -467,7 +510,7 @@ def main():
     if a.mode in ("record", "risk"):
         item = read(a.item_file).strip()
         if a.mode == "record":
-            history_add(a.project, item, a.result, a.mins, a.why, a.attempt)
+            history_add(a.project, item, a.result, a.mins, a.why, a.attempt, *tried_by(a.project, item, a.url))
             print(json.dumps({"status": "recorded"}))
         else:
             risk, n, why = history_risk(item)
@@ -492,6 +535,7 @@ def main():
                 extra.append(["## The item just before it in TODO.md (for words like 'the same file')", prev[-1].strip()[:1500], ""])
             break
     if a.mode == "plan":
+        note_model(a.project, item, a.url)
         try:   # learn.py: 1-2 recipes from similar items that passed (the playbook), kept short so reading stays quick
             import learn
             learn.set_data(os.path.dirname(os.path.dirname(HIST)))

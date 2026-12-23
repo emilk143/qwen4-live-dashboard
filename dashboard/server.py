@@ -41,6 +41,7 @@ import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
 import comfy_status  # noqa: E402
+import modelwork  # noqa: E402  (Progress tab: which model did what on this project)
 import modellab  # noqa: E402  (Models tab: find, install, benchmark and switch local models)
 from errlog import errlog  # noqa: E402
 import errlog as errlog_mod  # noqa: E402
@@ -1312,6 +1313,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/goal":
                 return self.send(200, dict(goal_status(p), live=goal_view(p), run_started=p.run_started,
                                            loop_here=p.run_state == "running"))
+            if u.path == "/api/modelwork":
+                return self.send(200, modelwork.summary(os.path.join(settings.DATA, "history", "tries.jsonl"), p.path))
             if u.path == "/api/progress":
                 sl = slug(p.path)
                 d = os.path.join(progress.ROOT, sl)
@@ -1365,7 +1368,7 @@ class H(BaseHTTPRequestHandler):
                 for r, _, fs in os.walk(d):
                     files += [os.path.relpath(os.path.join(r, f), d) for f in fs]
                 return self.send(200, {"patch": patch, "files": files})
-            if u.path in ("/modellab.js", "/paid.js"):
+            if u.path in ("/modellab.js", "/paid.js", "/modelwork.js"):
                 return self.send(200, read_bytes(os.path.join(HERE, u.path[1:])), "text/javascript; charset=utf-8")
             if u.path == "/api/models" or u.path.startswith("/api/models/"):
                 got = (slow_cached("models?" + u.query, 8, lambda: modellab.handle_get(u.path, dict(urllib.parse.parse_qsl(u.query))))

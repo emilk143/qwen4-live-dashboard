@@ -4,6 +4,13 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [Unreleased]
+
+Progress tab
+- Models used: one tab per model that worked on the project, with its finished items, how often it was right on the first
+  try, time per finished item and why tries failed, plus a Compare tab. Every try now records the model that did it.
+  Older tries show as "Not recorded"; `data/history/model-periods.json` can match them to a model by date.
+
 ## [1.14.0] - 2026-12-23
 
 Benchmark (Models tab)
