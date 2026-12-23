@@ -2014,7 +2014,7 @@ def main():
         pass
     threading.Thread(target=progress_watcher, daemon=True).start()
     modellab.init(CFG, {"loop_running": lambda: bool(control.procs()["loop"]), "stop_main": control.stop_llama,
-                        "start_default": control.start_default_server}, os.path.join(settings.DATA, "modellab"))
+                        "start_default": control.start_default_server, "main_port": settings.server_port}, os.path.join(settings.DATA, "modellab"))
     control.GET_PROJECT = proj
     threading.Thread(target=control.watcher, args=(proj, append_log), daemon=True).start()
     extras.init(CFG=CFG, proj=proj, llama_status=llama_status, control=control, slug=slug, H=H)

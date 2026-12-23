@@ -38,8 +38,15 @@
 #v-models .rep q{display:block;color:var(--text);margin:3px 0;quotes:none}
 #v-models .cmp td,#v-models .cmp th{text-align:center}#v-models .cmp td:first-child,#v-models .cmp th:first-child{text-align:left}
 #v-models a{color:var(--acc);text-decoration:none}#v-models a:hover{text-decoration:underline}#v-models a.chip.s{color:#9cc4ff}
+#v-models .mlpicks{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#v-models .mlpick{display:flex;gap:8px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+#v-models .mlh{font-size:13px;margin:16px 0 6px;font-weight:600}
+#v-models .mlres{border-top:1px solid var(--line);padding:8px 0}
+#v-models .mlrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:center;overflow-wrap:anywhere}#v-models .mlrow .btns{margin:0}
+#v-models .mldet{background:var(--panel2);border-radius:8px;padding:8px 10px;margin-top:6px}
+#v-models .mltask{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:4px 0;font-size:13px;overflow-wrap:anywhere}
 #v-models .good{color:var(--ok)}#v-models .badc{color:var(--bad)}
-@media (max-width:700px){#v-models .hideS{display:none}
+@media (max-width:700px){#v-models .hideS{display:none}#v-models .mlrow{grid-template-columns:1fr 1fr}#v-models .mlrow .nm{grid-column:1/-1}
 #v-models table:not(.cmp),#v-models table:not(.cmp) tbody,#v-models table:not(.cmp) tr,#v-models table:not(.cmp) td{display:block;width:100%}
 #v-models table:not(.cmp) tr:first-child{display:none}#v-models table:not(.cmp) tr{border-bottom:1px solid var(--line);padding:6px 0}
 #v-models table:not(.cmp) td{border:0;padding:3px 2px}#v-models table:not(.cmp) td:first-child:empty{display:none}}`;
@@ -66,29 +73,54 @@
     if (polling) return;
     polling = setInterval(async () => {
       const j = await getj('/api/models/job').catch(() => null); if (!j) return;
-      V.job = j; renderJob();
+      V.job = j; renderJob(); card();
       if (j.status !== 'running') { clearInterval(polling); polling = null; load(); }
     }, 2000);
   }
 
   // ---------- Control-tab card
+  const labelOf = d => (d.name + ' ' + (d.quant || '')).trim();
+  // everything that can be picked: downloads and added files that are complete and still there
+  const picks = () => (V.installed.models || []).filter(m => m.lab_id && !m.partial && !m.missing && V.downloads[m.lab_id]);
   function card() {
     const c = document.getElementById('mlNow'); if (!c || !V) return;
-    const cur = V.specs.current, act = V.active && V.downloads[V.active];
-    c.innerHTML = cur ? `Running: <b>${H(cur.name)}</b> (${GB(cur.size)})${act ? ' · a Models-tab pick, <b>Back to default</b> returns to your usual model' : ' · your default'}`
-                      : 'No model is running.';
-    const back = document.getElementById('mlBack'); if (back) back.style.display = act ? '' : 'none';
+    const cur = V.serving, act = V.active && V.downloads[V.active], working = V.job.status === 'running';
+    c.innerHTML = working ? `Working: <b>${H(V.job.kind)}</b>... ${H(((V.job.log || []).slice(-1)[0] || '').replace(/^\[[^\]]*\] /, ''))}`
+      : act ? `Running: <b>${H(labelOf(act))}</b> · your pick, <b>Back to default</b> returns to your usual model`
+      : cur ? `Running: <b>${H(cur.name)}</b>${cur.size ? ' (' + GB(cur.size) + ')' : ''} · your default` : 'No model is running.';
+    const back = document.getElementById('mlBack'); if (back) { back.style.display = act ? '' : 'none'; back.disabled = working; }
     const inst = (V.installed.models || []).filter(m => !m.only_projector).length;
     const n = document.getElementById('mlCount'); if (n) n.textContent = `${inst} installed · ${V.catalog.models.filter(m => m.usable).length} free models fit this PC`;
+    let box = document.getElementById('mlPickBox');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'mlPickBox'; box.className = 'btns';
+      box.innerHTML = '<select id="mlPick" aria-label="Model to use" style="background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%;min-width:0"></select><button id="mlSwitch" class="primary">Switch</button>';
+      c.after(box);
+      box.querySelector('#mlPick').onchange = sw;
+      box.querySelector('#mlSwitch').onclick = () => { const id = box.querySelector('#mlPick').value; if (id) act_('use', {id}); else back_(); };
+    }
+    const list = picks(), sel = box.querySelector('#mlPick');
+    box.style.display = list.length ? '' : 'none';
+    const html = `<option value="">Your default model</option>` + list.map(m => `<option value="${H(m.lab_id)}">${H(labelOf(V.downloads[m.lab_id]))}</option>`).join('');
+    if (sel.dataset.html !== html || sel.dataset.act !== String(V.active || '')) { sel.innerHTML = html; sel.dataset.html = html; sel.dataset.act = String(V.active || ''); sel.value = V.active || ''; }
+    sel.disabled = working; sw();
   }
+  function sw() {
+    const b = document.getElementById('mlSwitch'), s = document.getElementById('mlPick'); if (!b || !V) return;
+    const here = s.value === (V.active || '') && !!V.serving;
+    b.disabled = here || V.job.status === 'running' || V.loop_running;
+    b.title = V.loop_running ? 'The work loop is running. Press "Stop after this task" first.' : here ? 'This model is already running' : 'Stop the running model and start this one';
+  }
+  const act_ = (a, d) => act(a, d), back_ = () => back();
   async function back() {
     if (!confirm('Stop the model you picked and start your default model again?')) return;
-    const r = await api({action: 'restore'}); say(r.msg); startPoll();
+    const r = await api({action: 'restore'}); say(r.ok ? 'Going back to your default model...' : r.msg); if (r.ok) began();
   }
+  function began() { V.job = {kind: 'starting', status: 'running', log: []}; card(); startPoll(); }
   async function bindCard() {
     const o = document.getElementById('mlOpen'); if (o) o.onclick = () => btn.click();
     const b = document.getElementById('mlBack'); if (b) b.onclick = back;
-    try { V = await getj('/api/models?card=1'); card(); } catch (e) {}
+    try { V = await getj('/api/models?card=1'); card(); if (V.job.status === 'running') startPoll(); } catch (e) {}
   }
 
   // ---------- render
@@ -113,7 +145,8 @@
 </div>
 <div class="card" id="mlJob"></div>
 <div class="card"><h2>Installed models <span class="small">${GB(V.installed.disk_free)} free on the models disk</span></h2><div id="mlInst"></div></div>
-<div class="card" id="mlCmpCard"><h2>Benchmark comparison</h2><div id="mlCmp"></div></div>
+<div class="card" id="mlFullCard"><h2>Benchmark <span class="small">your models, on your hardware</span></h2><div id="mlFull"></div><div id="mlFullRes"></div></div>
+<div class="card" id="mlCmpCard"><h2>Quick test results</h2><div id="mlCmp"></div></div>
 <div class="card"><h2>Free models for this PC <span class="small">${V.catalog.fetched ? 'from Hugging Face, ' + ago(V.catalog.fetched) + ' · refreshes by itself every ' + (V.catalog.refresh_hours || 6) + ' h' : 'loading from Hugging Face...'}</span></h2>
  <div class="btns" style="margin-bottom:6px">
   <select id="mlFilter"><option value="fit">Models that fit</option><option value="all">All models</option><option value="installed">Installed</option></select>
@@ -130,7 +163,7 @@
     sec.querySelector('#mlFilter').onchange = e => { FILTER = e.target.value; renderTable(); };
     sec.querySelector('#mlSort').onchange = e => { SORT = e.target.value; renderTable(); };
     sec.querySelector('#mlRefresh').onclick = async () => { const r = await api({action: 'refresh'}); say(r.msg); setTimeout(load, 8000); };
-    renderJob(); renderInstalled(); renderCompare(); renderTable();
+    renderJob(); renderInstalled(); renderFull(); renderCompare(); renderTable();
   }
 
   function renderJob() {
@@ -140,8 +173,10 @@
     el.style.display = '';
     const p = j.progress;
     const pct = p && p.total ? Math.min(100, 100 * p.done / p.total) : null;
+    const bp = p && p.tasks_total ? 100 * p.tasks_done / p.tasks_total : null;
     el.innerHTML = `<h2>${j.status === 'running' ? '⏳' : j.status === 'done' ? '✅' : '⚠️'} ${H(j.kind)} <span class="small">${H(j.status)}</span></h2>
       ${pct != null ? `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="small">${GB(p.done)} of ${GB(p.total)} · ${(p.rate / 2 ** 20).toFixed(1)} MB/s${p.rate > 0 ? ' · about ' + Math.ceil((p.total - p.done) / p.rate / 60) + ' min left' : ''}</div>` : ''}
+      ${bp != null ? `<div class="bar"><i style="width:${bp.toFixed(1)}%"></i></div><div class="small">${H(p.model)}${p.models > 1 ? ` (model ${p.model_no} of ${p.models})` : ''} · ${p.tasks_done} of ${p.tasks_total} tasks done</div>` : ''}
       ${j.error ? `<div class="small badc">${H(j.error)}</div>` : ''}
       <div class="log">${H((j.log || []).slice(-14).join('\n'))}</div>
       ${j.status === 'running' ? '<div class="btns"><button id="mlCancel">Cancel</button></div>' : ''}`;
@@ -154,25 +189,91 @@
   }
 
   function renderInstalled() {
-    const el = sec.querySelector('#mlInst'), I = V.installed;
+    const el = sec.querySelector('#mlInst'), I = V.installed; if (!el) return;
     const rows = (I.models || []).filter(m => !m.only_projector);
-    if (!rows.length) { el.innerHTML = '<div class="small">No models found in ' + H(I.root) + '.</div>'; return; }
+    const add = `<div class="btns" style="margin-top:8px"><button data-a="add" title="Pick between models without downloading them again. The file is not moved.">+ Add a model file I already have</button></div>`;
+    if (!rows.length) { el.innerHTML = '<div class="small">No models found in ' + H(I.root) + '.</div>' + add; el.querySelector('button').onclick = () => act('add', {}); return; }
     el.innerHTML = `<div style="overflow-x:auto"><table><tr><th>Model</th><th>On disk</th><th class="hideS">Deleting frees</th><th>Benchmark here</th><th></th></tr>` + rows.map(m => {
       const tags = (m.running ? '<span class="chip mine">running</span>' : '') + (m.protected ? '<span class="chip s">default / fallback</span>' : '') +
-                   (m.lab_id && V.active === m.lab_id ? '<span class="chip mine">picked in Models</span>' : '') + (m.partial ? '<span class="chip">unfinished download</span>' : '');
+                   (m.lab_id && V.active === m.lab_id ? '<span class="chip mine">picked in Models</span>' : '') + (m.partial ? '<span class="chip">unfinished download</span>' : '') +
+                   (m.own ? '<span class="chip" title="' + H(m.file) + '">your own file</span>' : '') + (m.missing ? '<span class="chip">file not found</span>' : '');
       const acts = [];
-      if (m.lab_id && !m.partial) {
-        acts.push(`<button data-a="bench" data-id="${H(m.lab_id)}">Benchmark</button>`);
+      if (m.lab_id && !m.partial && !m.missing) {
+        acts.push(`<button data-a="bench" data-id="${H(m.lab_id)}">Quick test</button>`);
         if (!m.running) acts.push(`<button class="primary" data-a="use" data-id="${H(m.lab_id)}">Use this</button>`);
       }
-      if (m.running) acts.push(`<button data-a="benchcur">Benchmark</button>`);
-      if (!m.running) acts.push(`<button data-a="uninstall" data-dir="${H(m.dir)}">Uninstall</button>`);
+      if (!m.lab_id && m.file && !m.partial && !m.protected && !m.running) acts.push(`<button data-a="pick" data-file="${H(m.file)}" title="Put this model in the list you can switch between">Add to my picks</button>`);
+      if (m.running && !m.lab_id) acts.push(`<button data-a="benchcur">Quick test</button>`);
+      if (m.own && !m.running) acts.push(`<button data-a="forget" data-id="${H(m.lab_id)}" title="The file stays on disk">Take off the list</button>`);
+      else if (!m.running) acts.push(`<button data-a="uninstall" data-dir="${H(m.dir)}">Uninstall</button>`);
       return `<tr><td><div class="nm">${H(m.name)}</div>${tags}<div class="sub">${m.files.length} file${m.files.length > 1 ? 's' : ''}</div></td><td>${GB(m.size)}</td>
         <td class="hideS">${GB(m.frees)}${m.shared ? `<div class="sub">${GB(m.shared)} is shared with another model folder</div>` : ''}</td><td>${benchCell(m.bench)}</td>
         <td><div class="btns">${acts.join('')}</div></td></tr>`;
     }).join('') + '</table></div>' +
-      (V.loop_running ? '<div class="small" style="margin-top:6px">The work loop is running, so Benchmark and Use wait: press <b>Stop after this task</b> on Control first. Downloads and uninstalls work any time.</div>' : '');
+      (V.loop_running ? '<div class="small" style="margin-top:6px">The work loop is running, so Benchmark and Use wait: press <b>Stop after this task</b> on Control first. Downloads and uninstalls work any time.</div>' : '') + add;
     el.querySelectorAll('button[data-a]').forEach(b => b.onclick = () => act(b.dataset.a, b.dataset));
+  }
+
+  // ---------- the full benchmark
+  const SEL = {ids: null, full: false, repeat: 1, limit_min: 8, cards: null};
+  const mins = s => s >= 6000 ? (s / 3600).toFixed(1) + ' h' : (s / 60).toFixed(s < 600 ? 1 : 0) + ' min';
+  function renderFull() {
+    const el = sec.querySelector('#mlFull'); if (!el || !V.full_info) return;
+    const I = V.full_info, list = picks(), cards = V.specs.gpus.length;
+    if (!SEL.ids) SEL.ids = new Set(['default', ...(V.active ? [V.active] : [])]);
+    if (!SEL.cards) SEL.cards = V.specs.gpu_mode === 'all' ? 'all' : 'largest';
+    const opt = (v, t, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${t}</option>`;
+    const box = (id, name, sub) => `<label class="mlpick"><input type="checkbox" data-m="${H(id)}" ${SEL.ids.has(id) ? 'checked' : ''}> <span><b>${H(name)}</b> <span class="sub">${sub}</span></span></label>`;
+    const n = (SEL.full ? I.full : I.short) * SEL.repeat;
+    const count = [...SEL.ids].filter(id => id === 'default' || list.some(m => m.lab_id === id)).length;
+    const running = V.job.status === 'running';
+    const why = I.node ? I.node : V.loop_running ? 'The work loop is running. Press "Stop after this task" on Control first.' : running ? 'Something is already running, see above.' : !count ? 'Tick at least one model.' : '';
+    el.innerHTML = `<div class="small">Coding tasks with hidden tests: writing code, fixing bugs in a small game, planning and calling tools. The answers are run and checked, so the score is what the model really got right on this PC.</div>
+      <div class="mlpicks">${box('default', V.serving && !V.active ? V.serving.name : 'Your default model', V.serving && !V.active ? 'your default' : '')}${list.map(m => box(m.lab_id, labelOf(V.downloads[m.lab_id]), GB(m.size))).join('')}</div>
+      <div class="btns" style="align-items:center">
+        <label class="small">Length <select data-s="full">${opt(0, `Short, ${I.short} tasks`, +SEL.full)}${opt(1, `Full, ${I.full} tasks`, +SEL.full)}</select></label>
+        <label class="small">Runs <select data-s="repeat">${[1, 2, 3].map(x => opt(x, x, SEL.repeat)).join('')}</select></label>
+        <label class="small">Time per task <select data-s="limit_min">${I.limits.map(x => opt(x, 'up to ' + x + ' min', SEL.limit_min)).join('')}</select></label>
+        ${cards > 1 ? `<label class="small">Graphics <select data-s="cards">${opt('largest', 'biggest card', SEL.cards)}${opt('all', 'all cards', SEL.cards)}</select></label>` : ''}
+        <button class="primary" id="mlFullGo" ${why ? 'disabled' : ''}>Start benchmark</button>
+      </div>
+      <div class="small">${why ? `<span class="badc">${H(why)}</span>` : `${count} model${count > 1 ? 's' : ''}, ${n} tasks each. At the very longest ${mins(count * n * SEL.limit_min * 60)}, usually far less. Meanwhile your model is busy or stopped; it is started again at the end.`}</div>
+      <details class="how"><summary>How to compare fairly</summary><div class="small">Only compare results with the same length and time per task. A model can score one or two tasks differently from run to run, so use 2 or 3 runs when the scores are close.
+        A task that runs out of time counts as not solved, and the table says how many did: on a slow PC, allow more time to see what the model can do, or keep it short to see what is practical. The Graphics choice applies to models started here; your default model keeps its own settings. Models with their own settings in config.json use those.
+        The Full benchmark also has two tasks with about 30,000 tokens of code to read. The tested code runs in Node.js without access to your files.</div></details>`;
+    el.querySelectorAll('input[data-m]').forEach(c => c.onchange = () => { c.checked ? SEL.ids.add(c.dataset.m) : SEL.ids.delete(c.dataset.m); renderFull(); });
+    el.querySelectorAll('select[data-s]').forEach(x => x.onchange = () => { const k = x.dataset.s; SEL[k] = k === 'full' ? x.value === '1' : k === 'cards' ? x.value : +x.value; renderFull(); });
+    el.querySelector('#mlFullGo').onclick = async () => {
+      if (!confirm(`Benchmark ${count} model${count > 1 ? 's' : ''} with ${n} tasks each?\n\nThe running model is stopped when another one needs the graphics card, and started again at the end. You can cancel at any time.`)) return;
+      const r = await api({action: 'full', ids: [...SEL.ids], full: SEL.full, repeat: SEL.repeat, limit_min: SEL.limit_min, cards: SEL.cards});
+      if (!r.ok) return say(r.msg, 8000); began(); renderJob(); renderFull(); document.getElementById('mlJob').scrollIntoView({block: 'nearest'});
+    };
+    renderFullRes();
+  }
+  function renderFullRes() {
+    const el = sec.querySelector('#mlFullRes'); if (!el) return;
+    const rows = []; Object.entries(V.full || {}).forEach(([key, sets]) => Object.values(sets).forEach(r => rows.push({key, r})));
+    if (!rows.length) { el.innerHTML = ''; return; }
+    const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+    const grp = {}; rows.forEach(x => { const r = x.r; const g = `${r.set}|${r.limit_min}|${r.version}`; (grp[g] = grp[g] || []).push(x); });
+    el.innerHTML = Object.values(grp).sort((a, b) => Math.max(...b.map(x => x.r.when)) - Math.max(...a.map(x => x.r.when))).map(list => {
+      const r0 = list[0].r;
+      list.sort((a, b) => avg(b.r.passed) - avg(a.r.passed) || avg(a.r.secs) - avg(b.r.secs));
+      const top = avg(list[0].r.passed), fast = Math.min(...list.map(x => avg(x.r.secs)));
+      return `<h3 class="mlh">${r0.set === 'full' ? 'Full' : 'Short'} benchmark, ${r0.total} tasks, up to ${r0.limit_min} min each${r0.version !== V.full_info.version ? ' (older version of the tasks)' : ''}</h3>` + list.map(({key, r}) => {
+        const id = 'f:' + key + r.set, sp = r.speed || [], late = r.late.reduce((a, b) => a + b, 0), hw = r.hardware || {};
+        return `<div class="mlres"><div class="mlrow"><div class="nm">${H(r.model)}${key === 'default' ? ' <span class="chip">your default</span>' : ''}</div>
+          <div><b class="${list.length > 1 && avg(r.passed) === top ? 'good' : ''}">${r.passed.join(', ')} of ${r.total}</b> <span class="sub">solved</span></div>
+          <div><b class="${list.length > 1 && avg(r.secs) === fast ? 'good' : ''}">${mins(avg(r.secs))}</b> <span class="sub">per run</span></div>
+          <div class="btns"><button data-o="${H(id)}">${OPEN[id] ? 'Hide' : 'Details'}</button></div></div>
+          <div class="sub">${late ? `<span class="badc">${late} ran out of time</span> · ` : ''}${sp.map(x => `at ${x.size}: reads ${x.read}, writes ${x.write} tok/s`).join(' · ') || 'speed not measured'} · ${ago(r.when)}</div>
+          ${OPEN[id] ? `<div class="mldet"><div class="sub">${H([(hw.gpus || []).join(' + '), hw.cpu, hw.ram ? hw.ram + ' GB memory' : '', r.cards, r.ctx ? 'context ' + K(r.ctx) : '', r.vram ? GB(r.vram) + ' graphics memory' : '', r.load_s ? 'loaded in ' + Math.round(r.load_s) + ' s' : ''].filter(Boolean).join(' · '))}</div>
+            ${r.runs[0].map((t, i) => { const all = r.runs.map(x => x[i]); const miss = all.find(x => !x.pass); return `<div class="mltask"><span>${all.map(x => x.pass ? '✅' : x.late ? '⏱️' : '❌').join('')}</span><span>${H(t.title)}${miss && miss.note ? `<div class="sub">${H(miss.note)}</div>` : ''}</span><span class="sub">${mins(avg(all.map(x => x.secs)))}</span></div>`; }).join('')}
+            <div class="btns"><button data-x="${H(key)}">Take this model out of the table</button></div></div>` : ''}</div>`;
+      }).join('');
+    }).join('');
+    el.querySelectorAll('button[data-o]').forEach(b => b.onclick = () => { OPEN[b.dataset.o] = !OPEN[b.dataset.o]; renderFullRes(); });
+    el.querySelectorAll('button[data-x]').forEach(b => b.onclick = async () => { if (!confirm('Take the benchmark results of this model out of the table?')) return; const r = await api({action: 'full_forget', key: b.dataset.x}); say(r.msg); load(); });
   }
 
   function renderCompare() {
@@ -280,7 +381,7 @@
     }
     if (a === 'bench') {
       const m = V.downloads[d.id];
-      if (!confirm(`Benchmark ${m.name} ${m.quant}?\n\nThis takes about 5-15 minutes. Your current model is measured first, then stopped so the test model gets the graphics card, then started again at the end. Nothing is switched for good.`)) return;
+      if (!confirm(`Quick test of ${labelOf(m)}?\n\nThis takes about 5-15 minutes. Your current model is measured first, then stopped so the test model gets the graphics card, then started again at the end. Nothing is switched for good.`)) return;
       const r = await api({action: 'bench', id: d.id}); say(r.msg, 8000); if (r.ok) startPoll();
       return;
     }
@@ -291,9 +392,19 @@
     }
     if (a === 'use') {
       const m = V.downloads[d.id];
-      const ctx = prompt(`Switch to ${m.name} ${m.quant}?\n\nThe current model stops and this one answers on the same address, so the loop and chat use it. "Back to default" on Control or here switches back in one click.\n\nContext size (tokens):`, '32768');
-      if (!ctx) return;
-      const r = await api({action: 'use', id: d.id, ctx: parseInt(ctx, 10) || 16384}); say(r.msg, 8000); if (r.ok) startPoll();
+      const ctx = m.ctx || prompt(`Switch to ${labelOf(m)}?\n\nThe current model stops and this one answers on the same address, so the loop and chat use it. "Back to default" on Control or here switches back in one click.\n\nContext size (tokens):`, '32768');
+      if (!ctx || (m.ctx && !confirm(`Switch to ${labelOf(m)}?\n\nThe current model stops and this one takes its place. Starting takes a minute or two.\n\n"Back to default" switches back.`))) return;
+      const r = await api({action: 'use', id: d.id, ctx: parseInt(ctx, 10) || 16384}); say(r.ok ? `Starting ${labelOf(m)}. This takes a minute or two.` : r.msg, 8000); if (r.ok) began();
+      return;
+    }
+    if (a === 'add' || a === 'pick') {
+      const file = a === 'pick' ? d.file : prompt('Full path of the .gguf model file on this PC.\n\nFor a model in several pieces, give the first one (00001-of-...). The file stays where it is.', '');
+      if (!file) return;
+      const r = await api({action: 'add', file}); say(r.msg, 8000); if (r.ok) load();
+      return;
+    }
+    if (a === 'forget') {
+      const r = await api({action: 'forget', id: d.id}); say(r.msg, 7000); load();
       return;
     }
     if (a === 'uninstall') {
@@ -312,7 +423,7 @@
     if (!isOpen() || !V || V.job.status === 'running') return;
     getj('/api/models').then(v => {
       const newList = v.catalog.fetched !== V.catalog.fetched; V = v;
-      if (newList) render(); else { renderInstalled(); renderJob(); }   // a fresh model list redraws everything
+      if (newList) render(); else { renderInstalled(); renderJob(); renderFull(); }   // a fresh model list redraws everything
       card();
     }).catch(() => {});
   }, 30000);

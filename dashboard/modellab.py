@@ -8,6 +8,8 @@ Everything machine-specific is detected at run time or read from config.json -> 
     bench_port          port for the test server (default 8091)
     gpus                "largest" (default: the biggest card only) or "all"
     trusted_authors     Hugging Face accounts to list GGUF builds from
+    main_port           port of the normal model server (default 8080)
+    extra_models        model files you already have elsewhere: [{"file", "name", "ctx", "args"}], see add_model
 
 Internet data is only read from huggingface.co (model list, file sizes + sha256, published eval results),
 and files are only downloaded from huggingface.co repos that were in that list. Text from the internet is
@@ -17,6 +19,7 @@ The host app passes hooks (see init) so this module never decides by itself to s
     loop_running()  -> bool      the benchmark/switch refuse while the work loop runs
     stop_main()                  stop the running model server
     start_default()              start the user's normal model again (blocking until it answers)
+    main_port()  -> int          the port the normal model answers on
 """
 import concurrent.futures as cf
 import hashlib
@@ -33,6 +36,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import fullbench
 
 try:
     import psutil
@@ -91,6 +96,13 @@ def init(cfg, hooks, data_dir=None):
     CFG.update(cfg.get("modellab") or {})
     HOOKS.update(hooks or {})
     os.makedirs(DATA, exist_ok=True)
+    for m in CFG.get("extra_models") or []:
+        try:
+            ok, msg = add_model(m.get("file"), m.get("name"), m.get("ctx"), m.get("args"))
+        except Exception as e:  # noqa: BLE001  a wrong line in config.json must not keep the dashboard from starting
+            ok, msg = False, str(e)
+        if not ok:
+            print("modellab.extra_models: %s" % msg)
     if hooks and not CFG.get("no_auto_refresh"):
         threading.Thread(target=auto_refresher, daemon=True).start()
 
@@ -178,9 +190,10 @@ def ram_speed():
 
 
 def llama_proc():
-    """The running llama-server: {pid, exe, model, port, args}."""
+    """The running llama-server: {pid, exe, model, port, args}. With several, the one on the main port."""
     if not psutil:
         return None
+    found = None
     for p in psutil.process_iter(["pid", "name"]):
         if (p.info["name"] or "").lower() not in ("llama-server.exe", "llama-server"):
             continue
@@ -194,9 +207,11 @@ def llama_proc():
                 if a == flag and i + 1 < len(args):
                     return args[i + 1]
             return default
-        return {"pid": p.info["pid"], "exe": exe, "model": arg("-m") or arg("--model"), "port": int(arg("--port", 8080)),
-                "args": args[1:]}
-    return None
+        one = {"pid": p.info["pid"], "exe": exe, "model": arg("-m") or arg("--model"), "port": int(arg("--port", 8080)), "args": args[1:]}
+        if one["port"] == main_port():
+            return one
+        found = found or one
+    return found
 
 
 def models_dir(lp=None):
@@ -302,6 +317,97 @@ def current_model(lp=None):
     name = os.path.basename(m)
     return {"path": m, "name": re.sub(r"(-\d{5}-of-\d{5})?\.gguf$", "", name, flags=re.I), "size": size, "port": lp["port"],
             "key": model_key(m), "lab_model": active if active and s["downloads"].get(active, {}).get("path") == m else None}
+
+
+def main_port():
+    return int(CFG.get("main_port") or (HOOKS["main_port"]() if HOOKS.get("main_port") else 0) or 8080)
+
+
+def serving():
+    """The model that answers on the main port, whichever server runs it: {name, port, key}, or None."""
+    port = main_port()
+    lp = llama_proc()
+    if lp and lp["port"] == port:
+        cur = current_model(lp)
+        if cur:
+            return {"name": cur["name"], "port": port, "key": cur["key"], "size": cur["size"]}
+    if not _port_open(port):
+        return None
+    try:
+        data = _http("http://127.0.0.1:%d/v1/models" % port, timeout=3).get("data") or []
+        name = str((data[0] if data else {}).get("id") or "Your model")
+    except Exception:  # noqa: BLE001
+        return None
+    name = re.sub(r"\.gguf$", "", re.split(r"[\\/]", name)[-1], flags=re.I)[:80]
+    return {"name": name, "port": port, "key": "server:" + name.lower(), "size": None}
+
+
+# ------------------------------------------------------------------ model files you already have
+def _is_main_gguf(name):
+    """True for a file llama-server can load by itself: not a vision part, draft model or later piece of a split file."""
+    n = name.lower()
+    shard = re.search(r"-(\d{5})-of-\d{5}\.gguf$", n)
+    return n.endswith(".gguf") and not re.search(r"mmproj|imatrix|dflash|draft", n) and (not shard or shard.group(1) == "00001")
+
+
+def _file_size(path):
+    m = re.match(r"(.*-)\d{5}-of-(\d{5})\.gguf$", path, re.I)
+    parts = ["%s%05d-of-%s.gguf" % (m.group(1), i, m.group(2)) for i in range(1, int(m.group(2)) + 1)] if m else [path]
+    missing = [os.path.basename(x) for x in parts if not os.path.isfile(x)]
+    return (0, missing) if missing else (sum(os.path.getsize(x) for x in parts), [])
+
+
+def add_model(path, name=None, ctx=None, args=None):
+    """Puts a GGUF file that is already on this PC in the list of models to pick from. The file is never moved or
+    deleted. `args` (server settings) can only come from config.json, not from the page."""
+    path = os.path.abspath(str(path or "").strip().strip('"'))
+    if not path.lower().endswith(".gguf"):
+        return False, "Give the full path of a .gguf file."
+    if not os.path.isfile(path):
+        return False, "There is no such file: %s" % path
+    if not _is_main_gguf(os.path.basename(path)):
+        return False, "That file is only a part of a model. Pick the main .gguf file (for a split model the one ending in 00001-of-...)."
+    size, missing = _file_size(path)
+    if missing:
+        return False, "Some pieces of this model are missing: %s" % ", ".join(missing[:3])
+    with _lock:
+        s = state()
+        mid = next((i for i, d in s["downloads"].items() if os.path.normcase(os.path.abspath(d.get("path") or "")) == os.path.normcase(path)), None)
+        old = s["downloads"].get(mid) or {}
+        if mid and not old.get("own"):
+            return True, "%s is already in the list." % old["name"]
+        q = QUANT_RE.search(os.path.basename(path))
+        quant = q.group(1) if q else ""
+        base = re.sub(r"(-\d{5}-of-\d{5})?\.gguf$", "", os.path.basename(path), flags=re.I)
+        label = (str(name or "").strip() or old.get("name") or (base[:-len(quant)].rstrip("-_.") if quant and base.endswith(quant) else base))[:60]
+        mid = mid or "own-" + hashlib.sha256(os.path.normcase(path).encode()).hexdigest()[:12]
+        new = {"name": label, "quant": quant, "path": path, "dir": os.path.dirname(path), "size": size, "own": True}
+        if ctx or old.get("ctx"):
+            new["ctx"] = max(2048, int(ctx or old["ctx"]))
+        if args:
+            new["args"] = [str(a) for a in args]
+        if new != old:
+            s["downloads"][mid] = new
+            save_state(s)
+    return True, "%s can now be picked." % label
+
+
+def forget_model(mid):
+    """Takes an added file off the list. The file itself stays."""
+    with _lock:
+        s = state()
+        d = s["downloads"].get(mid)
+        if not d or not d.get("own"):
+            return False, "That model is not in your own list."
+        if s.get("active") == mid:
+            return False, "This model is picked right now. Press Back to default first."
+        s["downloads"].pop(mid)
+        save_state(s)
+    return True, "%s is off the list. Its file was not touched." % d["name"]
+
+
+def label_of(d):
+    return ("%s %s" % (d["name"], d.get("quant") or "")).strip()
 
 
 def model_key(path):
@@ -886,6 +992,8 @@ def delete_download(mid):
     d = s["downloads"].get(mid)
     if not d:
         return False, "Unknown model."
+    if d.get("own"):
+        return False, "That file was yours before Qwen Live. Take it off the list instead; the file stays."
     if s.get("active") == mid:
         return False, "That model is running now. Switch back to the default first."
     root = os.path.abspath(models_dir())
@@ -895,7 +1003,7 @@ def delete_download(mid):
     shutil.rmtree(target, ignore_errors=True)
     s["downloads"].pop(mid, None)
     save_state(s)
-    return True, "Deleted %s (%.1f GB freed)." % (d["name"] + " " + d["quant"], d["size"] / 2**30)
+    return True, "Deleted %s (%.1f GB freed)." % (label_of(d), d["size"] / 2**30)
 
 
 # ------------------------------------------------------------------ benchmark
@@ -1048,15 +1156,17 @@ def run_suite(base_url, label, quick=False):
     return res
 
 
-def _gpu_env():
+def _gpu_env(cards=None):
     env = dict(os.environ)
     g = gpus()
-    if g and CFG.get("gpus", "largest") != "all":
+    if g and (cards or CFG.get("gpus", "largest")) != "all":
         env["CUDA_VISIBLE_DEVICES"] = max(g, key=lambda x: x["vram_total"])["uuid"]
     return env
 
 
-def server_args(path, port, ctx, cpu=False):
+def server_args(path, port, ctx, cpu=False, extra=None):
+    if extra and not cpu:    # settings the user wrote for this model in config.json
+        return ["-m", path, "--port", str(port), "--host", "127.0.0.1", "-c", str(ctx)] + list(extra)
     a = ["-m", path, "--port", str(port), "--host", "127.0.0.1", "-c", str(ctx), "-np", "1", "--jinja",
          "-ctk", "q8_0", "-ctv", "q8_0", "--no-webui"]
     if cpu:
@@ -1064,19 +1174,19 @@ def server_args(path, port, ctx, cpu=False):
     return a + ["-fa", "on", "--fit", "on", "-fitt", "1024"]
 
 
-def _launch(exe, path, port, ctx, logname, console=False):
-    args = [exe] + server_args(path, port, ctx)
+def _launch(exe, path, port, ctx, logname, console=False, extra=None, cards=None):
+    args = [exe] + server_args(path, port, ctx, extra=extra)
     logf = os.path.join(DATA, logname)
     if console:
         bat = os.path.join(DATA, "run-model.bat")
-        with open(bat, "w", encoding="utf-8") as fh:
-            fh.write("@echo off\r\ntitle Model Lab: %s\r\n" % os.path.basename(path))
+        with open(bat, "w", encoding="utf-8", newline="") as fh:
+            fh.write("@echo off\r\nchcp 65001 >nul\r\ntitle Model Lab: %s\r\n" % os.path.basename(path))
             if "CUDA_VISIBLE_DEVICES" in _gpu_env():
                 fh.write("set CUDA_VISIBLE_DEVICES=%s\r\n" % _gpu_env()["CUDA_VISIBLE_DEVICES"])
-            fh.write(subprocess.list2cmdline(args) + "\r\n")
+            fh.write(subprocess.list2cmdline(args).replace("%", "%%") + "\r\n")
         return subprocess.Popen(["cmd", "/c", bat], creationflags=NEW_CONSOLE)
     fh = open(logf, "w", encoding="utf-8", errors="replace")
-    return subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=_gpu_env(), creationflags=NO_WINDOW)
+    return subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=_gpu_env(cards), creationflags=NO_WINDOW)
 
 
 def _wait_health(port, secs, proc=None):
@@ -1102,12 +1212,11 @@ def start_bench(mid, cpu_only=False):
         return False, "Download the model first."
     if HOOKS.get("loop_running") and HOOKS["loop_running"]():
         return False, "The work loop is running. Use 'Stop after this task' first: the benchmark needs the graphics card for a few minutes."
-    return _start("benchmark %s %s" % (d["name"], d["quant"]), _bench, mid, cpu_only)
+    return _start("benchmark " + label_of(d), _bench, mid, cpu_only)
 
 
 def start_bench_current():
-    lp = llama_proc()
-    if not lp:
+    if not serving():
         return False, "No model is running."
     if HOOKS.get("loop_running") and HOOKS["loop_running"]():
         return False, "The work loop is running; a benchmark now would slow it and skew the numbers. Stop after this task first."
@@ -1115,9 +1224,9 @@ def start_bench_current():
 
 
 def _bench_current():
-    cur = current_model()
+    cur = serving()
     res = run_suite("http://127.0.0.1:%d" % cur["port"], cur["name"])
-    res.update(model=cur["name"], path=cur["path"], size=cur["size"])
+    res.update(model=cur["name"], size=cur["size"])
     s = state()
     s["bench"][cur["key"]] = res
     save_state(s)
@@ -1134,27 +1243,24 @@ def _bench(mid, cpu_only):
         raise RuntimeError("No llama-server found. Set modellab.llama_server_exe in config.json.")
     out = {"candidate": None, "baseline": None}
     restart = False
-    if lp and not cpu_only:
-        cur = current_model(lp)
+    now = serving()
+    if now and not cpu_only:
+        cur = dict(now, path=None)
         if cur["key"] != model_key(d["path"]):
             log("Measuring the current model first (%s) for a fair comparison..." % cur["name"])
-            base = run_suite("http://127.0.0.1:%d" % lp["port"], cur["name"])
+            base = run_suite("http://127.0.0.1:%d" % now["port"], cur["name"])
             base.update(model=cur["name"], path=cur["path"], size=cur["size"], ctx=None)
             s = state()
             s["bench"][cur["key"]] = base
             save_state(s)
             out["baseline"] = cur["key"]
         log("Stopping the current model so the test model gets the graphics card...")
-        HOOKS["stop_main"]()
-        for _ in range(30):
-            if not llama_proc():
-                break
-            time.sleep(1)
         restart = True
+        _stop_main()
     port = int(CFG.get("bench_port", 8091))
     proc = None
     try:
-        log("Starting %s %s on port %d (auto-fit to this PC)..." % (d["name"], d["quant"], port))
+        log("Starting %s on port %d (auto-fit to this PC)..." % (label_of(d), port))
         v0 = _vram_used()
         if cpu_only:
             args = [exe] + server_args(d["path"], port, 8192, cpu=True)
@@ -1162,7 +1268,7 @@ def _bench(mid, cpu_only):
             proc = subprocess.Popen(args, stdout=open(os.path.join(DATA, "bench-server.log"), "w"), stderr=subprocess.STDOUT,
                                     env=env, creationflags=NO_WINDOW | 0x4000)   # below-normal priority
         else:
-            proc = _launch(exe, d["path"], port, 16384, "bench-server.log")
+            proc = _launch(exe, d["path"], port, 16384, "bench-server.log", extra=d.get("args"))
         t0 = time.time()
         if not _wait_health(port, 900, proc):
             tail = ""
@@ -1174,8 +1280,8 @@ def _bench(mid, cpu_only):
             raise RuntimeError("the test model did not start. Server log end: " + tail)
         load = round(time.time() - t0, 1)
         log("Loaded in %.0f s." % load)
-        res = run_suite("http://127.0.0.1:%d" % port, d["name"] + " " + d["quant"], quick=cpu_only)
-        res.update(model=d["name"] + " " + d["quant"], path=d["path"], size=d["size"], load_s=load, ctx=8192 if cpu_only else 16384,
+        res = run_suite("http://127.0.0.1:%d" % port, label_of(d), quick=cpu_only)
+        res.update(model=label_of(d), path=d["path"], size=d["size"], load_s=load, ctx=8192 if cpu_only else 16384,
                    vram_added=round(max(_vram_used() - v0, 0) / 2**30, 2), cpu_only=cpu_only, id=mid)
         s = state()
         s["bench"][model_key(d["path"])] = res
@@ -1192,62 +1298,239 @@ def _bench(mid, cpu_only):
         if restart:
             log("Starting your default model again...")
             HOOKS["start_default"]()
-            log("Default model is back." if llama_proc() else "The default model did not come back by itself. Start it from Control.")
+            log("Default model is back." if _port_open(main_port()) else "The default model did not come back by itself. Start it from Control.")
     return out
 
 
+# ------------------------------------------------------------------ the full benchmark (fullbench.py)
+def hardware():
+    """What a result was measured on (kept with the result)."""
+    sp = specs()
+    return {"gpus": ["%s %.0f GB" % (g["name"], g["vram_total"] / 2**30) for g in sp["gpus"]], "cpu": sp["cpu"].get("name"),
+            "ram": round((sp["ram_total"] or 0) / 2**30), "ram_mts": sp.get("ram_mts")}
+
+
+def start_full(ids, full, repeat, limit_min, cards):
+    """ids: "default" (your usual model) and/or ids from the list of picks, tested one after the other."""
+    s = state()
+    ids = [i for i in dict.fromkeys(ids if isinstance(ids, list) else []) if i == "default" or i in s["downloads"]]
+    if not ids:
+        return False, "Tick at least one model."
+    if HOOKS.get("loop_running") and HOOKS["loop_running"]():
+        return False, "The work loop is running. Use 'Stop after this task' first: the benchmark needs the graphics card."
+    n = fullbench.node()
+    if n.get("error"):
+        return False, n["error"]
+    if any(i != "default" for i in ids) and not llama_exe():
+        return False, "No llama-server found. Set modellab.llama_server_exe in config.json."
+    try:
+        repeat, limit_min = int(repeat or 1), int(limit_min or 8)
+    except (TypeError, ValueError):
+        return False, "Those settings are not numbers."
+    if repeat not in (1, 2, 3) or limit_min not in fullbench.LIMITS:
+        return False, "Those settings are not possible."
+    ids.sort(key=lambda i: i != "default")      # the usual model first, while it is still loaded
+    return _start("benchmark %d model%s" % (len(ids), "" if len(ids) == 1 else "s"), _full, ids, bool(full), repeat, limit_min, "all" if cards == "all" else "largest")
+
+
+def _server_ctx(port):
+    """The context size of a llama.cpp server, or None when it does not say."""
+    try:
+        r = _http("http://127.0.0.1:%d/props" % port, timeout=5)
+        return int((r.get("default_generation_settings") or {}).get("n_ctx") or r.get("n_ctx") or 0) or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _keep_full(key, res, **info):
+    res.update(info, hardware=hardware())
+    with _lock:
+        s = state()
+        old = s.setdefault("full", {}).get(key) or {}
+        old[res["set"]] = res             # the latest short and the latest full run of each model
+        s["full"][key] = old
+        save_state(s)
+        with open(os.path.join(DATA, "benchmarks.jsonl"), "a", encoding="utf-8") as fh:   # every run ever, for comparing later
+            fh.write(json.dumps(dict(res, key=key)) + "\n")
+
+
+def _full(ids, full, repeat, limit_min, cards):
+    n = len(fullbench.pick(full)) * repeat
+    was, picked = serving(), state().get("active")
+    stopped, tested, problems = False, [], []
+
+    def one(i, base, name, **kw):
+        def step(done, total):
+            JOB["progress"] = {"tasks_done": i * n + done, "tasks_total": len(ids) * n, "model": name, "model_no": i + 1, "models": len(ids)}
+        log("%s: %d tasks, at most %d minutes each." % (name, n, limit_min))
+        res = fullbench.run(base, full, repeat, limit_min, log=log, cancelled=lambda: JOB["cancel"], step=step, **kw)
+        tested.append(name)
+        return res
+
+    def free_main():
+        nonlocal stopped
+        if not stopped and _port_open(main_port()):
+            log("Stopping the running model so the next one gets the graphics card...")
+            stopped = True
+            _stop_main()
+    try:
+        for i, mid in enumerate(ids):
+            if JOB["cancel"]:
+                raise RuntimeError("cancelled")
+            try:
+                if mid == "default":
+                    if picked or not was:       # something else, or nothing, is running: start the usual model for its turn
+                        if was:
+                            free_main()
+                        log("Starting your default model...")
+                        stopped = True
+                        HOOKS["start_default"]()
+                    now = serving()
+                    if not now:
+                        raise RuntimeError("your default model did not start")
+                    res = one(i, "http://127.0.0.1:%d" % now["port"], now["name"], ctx=_server_ctx(now["port"]))
+                    _keep_full("default", res, model=now["name"], size=now.get("size"), cards="your own settings")
+                    if picked or not was:
+                        stopped = False         # it is running now, so the next model has to stop it
+                    continue
+                free_main()
+                d = state()["downloads"][mid]
+                port = int(CFG.get("bench_port", 8091))
+                if _port_open(port):
+                    raise RuntimeError("port %d is in use by another program. Set modellab.bench_port in config.json" % port)
+                want = fullbench.FULL_CTX if full else fullbench.SHORT_CTX
+                sizes = [d["ctx"]] if d.get("ctx") else [want] if want == fullbench.SHORT_CTX else [want, fullbench.SHORT_CTX]
+                proc = None
+                try:
+                    for ctx in sizes:
+                        log("Starting %s with a context of %d..." % (label_of(d), ctx))
+                        t0, v0 = time.time(), _vram_used()
+                        proc = _launch(llama_exe(), d["path"], port, ctx, "bench-server.log", extra=d.get("args"), cards=cards)
+                        if _wait_health(port, 900, proc):
+                            break
+                        _end(proc)
+                        if JOB["cancel"]:
+                            raise fullbench.Cancelled()
+                    else:
+                        raise RuntimeError("it did not start. The end of its log: " + _tail("bench-server.log"))
+                    load = round(time.time() - t0, 1)
+                    vram = max(_vram_used() - v0, 0)
+                    res = one(i, "http://127.0.0.1:%d" % port, label_of(d), ctx=ctx)
+                finally:
+                    _end(proc)
+                _keep_full(mid, res, model=label_of(d), size=d["size"], load_s=load, vram=vram, cards="all cards" if cards == "all" else "one card")
+            except fullbench.Cancelled:
+                raise RuntimeError("cancelled") from None
+            except Exception as e:  # noqa: BLE001  one model that fails must not cost the others their turn
+                if JOB["cancel"]:
+                    raise
+                problems.append(str(e))
+                log("This model could not be tested: %s" % e)
+    finally:
+        cancelled, JOB["cancel"] = JOB["cancel"], False      # so that starting the normal model again is not cancelled too
+        try:
+            if was and picked and (stopped or "default" in ids):
+                d = state()["downloads"].get(picked)
+                log("Starting %s again, as before the benchmark..." % (label_of(d) if d else "your default model"))
+                if _port_open(main_port()):
+                    _stop_main()
+                _use(picked, state().get("active_ctx") or d.get("ctx") or 32768) if d else HOOKS["start_default"]()
+            elif was and stopped:
+                log("Starting your default model again...")
+                HOOKS["start_default"]()
+                log("Your default model is back." if _port_open(main_port()) else "Your default model did not come back by itself. Start it from Control.")
+            elif not was and _port_open(main_port()):
+                log("No model was running before the benchmark, so the default model is stopped again.")
+                _stop_main()
+        finally:
+            JOB["cancel"] = cancelled
+    if not tested:
+        raise RuntimeError(problems[0] if problems else "nothing was tested")
+    log("Benchmark finished: %s. The results are in the table." % ", ".join(tested))
+    return {"tested": tested, "problems": problems}
+
+
+def _tail(name):
+    try:
+        with open(os.path.join(DATA, name), encoding="utf-8", errors="replace") as fh:
+            return fh.read()[-600:]
+    except OSError:
+        return "(no log)"
+
+
+def _end(proc):
+    if proc and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except Exception:  # noqa: BLE001
+            proc.kill()
+            proc.wait(20)
+
+
 # ------------------------------------------------------------------ switch / fallback
-def start_use(mid, ctx):
+def _stop_main():
+    HOOKS["stop_main"]()
+    for _ in range(30):
+        if not _port_open(main_port()):
+            return
+        time.sleep(1)
+    raise RuntimeError("the current model did not stop. Close its window yourself, then try again.")
+
+
+def start_use(mid, ctx=None):
     s = state()
     d = s["downloads"].get(mid)
     if not d:
-        return False, "Download the model first."
+        return False, "That model is not in the list any more."
+    if not os.path.isfile(d["path"]):
+        return False, "The model file is gone: %s" % d["path"]
+    if not llama_exe():
+        return False, "No llama-server found. Set modellab.llama_server_exe in config.json."
     if HOOKS.get("loop_running") and HOOKS["loop_running"]():
         return False, "The work loop is running. Use 'Stop after this task' first, then switch."
-    ctx = int(ctx or 16384)
-    return _start("switch to %s %s" % (d["name"], d["quant"]), _use, mid, ctx)
+    return _start("switch to " + label_of(d), _use, mid, max(2048, int(ctx or d.get("ctx") or 32768)))
 
 
 def _use(mid, ctx):
     s = state()
     d = s["downloads"][mid]
-    lp = llama_proc()
-    exe = llama_exe(lp)
-    port = lp["port"] if lp else int(CFG.get("main_port", 8080))
+    exe = llama_exe()
+    port = main_port()
     log("Stopping the current model...")
-    HOOKS["stop_main"]()
-    for _ in range(30):
-        if not _port_open(port):
-            break
-        time.sleep(1)
-    log("Starting %s %s on port %d with %d context..." % (d["name"], d["quant"], port, ctx))
-    _launch(exe, d["path"], port, ctx, "main-server.log", console=True)
-    if not _wait_health(port, 900):
-        log("It did not answer. Bringing the default model back...")
-        HOOKS["stop_main"]()
-        HOOKS["start_default"]()
-        raise RuntimeError("the model did not start; your default model was started again")
+    _stop_main()
+    log("Starting %s on port %d with %d context. Big models take a minute or two..." % (label_of(d), port, ctx))
+    proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"))
+    if not _wait_health(port, 900, proc):
+        log("It did not start. Bringing the default model back...")
+        try:
+            _stop_main()
+        finally:
+            HOOKS["start_default"]()
+        raise RuntimeError("%s, so your default model was started again" % ("switching was cancelled" if JOB["cancel"] else "the model did not start"))
     s = state()
     s["active"] = mid
     s["active_ctx"] = ctx
     save_state(s)
-    log("Now running %s %s. 'Back to default' switches back in one click." % (d["name"], d["quant"]))
+    log("Now running %s. 'Back to default' switches back in one click." % label_of(d))
     return {"active": mid}
 
 
 def start_restore():
+    if HOOKS.get("loop_running") and HOOKS["loop_running"]():
+        return False, "The work loop is running. Use 'Stop after this task' first, then switch."
     return _start("back to the default model", _restore)
 
 
 def _restore():
-    log("Stopping the lab model and starting your default model...")
-    HOOKS["stop_main"]()
+    log("Stopping the picked model and starting your default model...")
+    _stop_main()
     time.sleep(2)
     HOOKS["start_default"]()
     s = state()
     s["active"] = None
     save_state(s)
-    log("Default model is running." if llama_proc() else "The default did not answer yet. Check its window.")
+    log("Default model is running." if _port_open(main_port()) else "The default did not answer yet. Check its window.")
     return {"active": None}
 
 
@@ -1358,6 +1641,13 @@ def user_reports(repo, refresh=False):
 
 
 # ------------------------------------------------------------------ installed models (install / uninstall)
+def _ls(d):
+    try:
+        return os.listdir(d)
+    except OSError:
+        return []
+
+
 def _protected():
     """Folders the user marked as their default/fallback models (config modellab.protected), normalised."""
     return [os.path.normcase(os.path.abspath(x)) for x in (CFG.get("protected") or [])]
@@ -1369,7 +1659,8 @@ def installed():
     cur_dir = os.path.normcase(os.path.dirname(os.path.abspath(cur["path"]))) if cur else None
     prot = _protected()
     st = state()
-    by_dir = {os.path.normcase(os.path.abspath(d["dir"])): i for i, d in st["downloads"].items()}
+    by_dir = {os.path.normcase(os.path.abspath(d["dir"])): i for i, d in st["downloads"].items()
+              if not d.get("own") or len([f for f in _ls(d["dir"]) if _is_main_gguf(f)]) == 1}
     groups = {}
     if os.path.isdir(root):
         for dp, dns, fns in os.walk(root):
@@ -1401,7 +1692,17 @@ def installed():
         g["protected"] = any(key == p or key.startswith(p + os.sep) for p in prot)
         g["lab_id"] = by_dir.get(key)
         g["bench"] = st["bench"].get(model_key(main[0])) if main else None
+        loadable = sorted(f for f in main if _is_main_gguf(f))
+        g["file"] = os.path.join(dp, loadable[0]) if loadable else None
+        g["name"] = "models folder" if g["name"] == "." else g["name"]
         out.append(g)
+    for mid, d in st["downloads"].items():
+        if d.get("own") and not any(g["lab_id"] == mid for g in out):   # added files outside the models folder
+            there = os.path.isfile(d["path"])
+            out.append({"dir": d["dir"], "files": [os.path.basename(d["path"])], "size": d["size"], "frees": 0, "shared": 0, "partial": False,
+                        "name": label_of(d), "own": True, "missing": not there, "only_projector": False, "protected": False, "lab_id": mid,
+                        "running": bool(cur and os.path.normcase(cur["path"]) == os.path.normcase(d["path"])),
+                        "file": d["path"], "bench": st["bench"].get(model_key(d["path"]))})
     out.sort(key=lambda g: (not g["running"], not g["protected"], g["name"].lower()))
     du = None
     try:
@@ -1415,7 +1716,7 @@ def uninstall(folder, confirm, force=False):
     inv = installed()
     key = os.path.normcase(os.path.abspath(folder or ""))
     g = next((m for m in inv["models"] if os.path.normcase(os.path.abspath(m["dir"])) == key), None)
-    if not g:
+    if not g or g.get("own"):
         return False, "That folder is not one of the installed models."
     if not confirm:
         return False, "Confirm first."
@@ -1458,12 +1759,14 @@ def view(fetch=True):
     r = ranked(sp)
     st = state()
     cur = sp.get("current")
-    if st.get("active") and (not cur or cur.get("lab_model") != st["active"]):
+    if st.get("active") and not busy() and (not cur or cur.get("lab_model") != st["active"]):
         st["active"] = None   # the default (or something else) is running again
         save_state(st)
     return {"specs": sp, "catalog": r, "catalog_job": dict(_catalog_job), "downloads": st["downloads"], "bench": st["bench"],
             "active": st.get("active"), "job": {k: JOB.get(k) for k in ("kind", "status", "log", "progress", "started", "error")},
-            "loop_running": bool(HOOKS.get("loop_running") and HOOKS["loop_running"]()), "installed": installed()}
+            "loop_running": bool(HOOKS.get("loop_running") and HOOKS["loop_running"]()), "installed": installed(), "serving": serving(),
+            "full": st.get("full") or {}, "full_info": {"version": fullbench.VERSION, "short": len(fullbench.SHORT), "full": 20, "limits": fullbench.LIMITS,
+                                                       "node": fullbench.node().get("error")}}
 
 
 def handle_get(path, q):
@@ -1490,11 +1793,26 @@ def handle_post(path, body):
     if a == "bench":
         ok, msg = start_bench(body.get("id", ""), bool(body.get("cpu_only")))
         return {"ok": ok, "msg": msg}
+    if a == "full":
+        ok, msg = start_full(body.get("ids"), body.get("full"), body.get("repeat"), body.get("limit_min"), body.get("cards"))
+        return {"ok": ok, "msg": msg}
+    if a == "full_forget":
+        with _lock:
+            s = state()
+            gone = (s.get("full") or {}).pop(str(body.get("key", "")), None)
+            save_state(s)
+        return {"ok": bool(gone), "msg": "Taken out of the table." if gone else "Not in the table."}
     if a == "bench_current":
         ok, msg = start_bench_current()
         return {"ok": ok, "msg": msg}
     if a == "use":
         ok, msg = start_use(body.get("id", ""), body.get("ctx"))
+        return {"ok": ok, "msg": msg}
+    if a == "add":
+        ok, msg = add_model(body.get("file"), body.get("name"), body.get("ctx"))
+        return {"ok": ok, "msg": msg}
+    if a == "forget":
+        ok, msg = forget_model(body.get("id", ""))
         return {"ok": ok, "msg": msg}
     if a == "restore":
         ok, msg = start_restore()

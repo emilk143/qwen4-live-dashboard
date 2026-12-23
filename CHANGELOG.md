@@ -4,6 +4,22 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.14.0] - unreleased
+
+Benchmark (Models tab)
+- Test the models you pick on your own hardware: 8 or 20 coding tasks with hidden tests, plus reading and writing speed.
+  1 to 3 runs, 4 to 60 minutes per task, one graphics card or all of them. Results are kept per model with your hardware
+  and settings, and show which tasks were missed and which ran out of time.
+- The answers are run in Node.js (20 or newer) without access to your files. The old four-item check is still there as
+  Quick test.
+
+Switching models
+- The Local models card on the Control tab now has a list to switch between your default model and the ones you picked.
+- Add a model file that is already on your PC, from the Models tab or with `modellab.extra_models` in config.json.
+- Fixed: when the running model was not served by llama.cpp's llama-server, it was not stopped before another one started,
+  and the Models tab said no model was running.
+- Fixed: a cancelled or failed switch always goes back to your default model.
+
 ## [1.13.0] - 2026-12-21
 
 Paid engines (optional, off until you add a key and switch one on)

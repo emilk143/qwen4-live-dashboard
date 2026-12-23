@@ -34,8 +34,9 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 - **Always visible**: the top bar shows which Qwen 4 is loaded (quant, context, mode); the Control tab adds its size,
   vision and the llama.cpp build.
 - **History**: every try with its time and result, an ETA for the rest of the list, one-hour charts.
-- **Models**: find free open models that fit your PC, install one, benchmark it against the current model, switch,
-  and go back to your usual mode in one click.
+- **Models**: find free open models that fit your PC, install one or add a model file you already have, switch between
+  them, and go back to your usual mode in one click.
+- **Benchmark**: tick your models and see which one really solves coding tasks on your hardware, and how fast.
 - **Need-you light**: a red "N need you" pill on every tab when an item waits for your answer in any project.
 - **Paid engines (optional)**: hand the work to DeepSeek or Claude Sonnet with your own API key and hard spending limits,
   and fall back to your own model at the limit. Off until you switch one on.
@@ -43,21 +44,21 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 - **Access from anywhere (optional)**: open the dashboard on your phone away from home through Tailscale, with a password.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.13.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.14.0** · [Changelog](CHANGELOG.md) · MIT licence
 
 ## Which release should I use?
 
 Two releases are kept on the [Releases page](https://github.com/emilk143/qwen4-live-dashboard/releases):
 
-| | **1.13.0** (latest) | **1.9.0** (older, kept on purpose) |
+| | **1.14.0** (latest) | **1.9.0** (older, kept on purpose) |
 |---|---|---|
 | Best for | Most people: one graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
 | ComfyUI | Started **automatically** for items that need it (when the current mode leaves it a card), leftover jobs dropped after each try, closed again afterwards to give its memory back | Started and stopped by you (Control tab or the mode buttons); an item that needs ComfyUI waits until you start it |
 | Modes | All the modes the Setup tab makes (Normal, Fast, All GPUs, Light + ComfyUI). In All GPUs ComfyUI is never started automatically, because that mode uses its card | The same modes, switched by hand |
-| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, fixes (try history, saving names, redirect restart), 1.12.0's safety and reliability fixes (only its own pages can send commands, error log and badge, log roll-over, self-closing loop windows), and 1.13.0's optional paid engines, mentor and access from anywhere, kept work between tries, and Restart moving to the project you picked | – |
+| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, fixes (try history, saving names, redirect restart), 1.12.0's safety and reliability fixes (only its own pages can send commands, error log and badge, log roll-over, self-closing loop windows), and 1.13.0's optional paid engines, mentor and access from anywhere, kept work between tries, Restart moving to the project you picked, and 1.14.0's benchmark and picking your own model files | – |
 
 Both have everything up to 1.9.0 (Refine & Polish, Learning tab, goal mode, Play, ports). If you mostly run in
-All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.13.0 also works in that mode.
+All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.14.0 also works in that mode.
 
 ## Supported Qwen 4 models
 
@@ -218,6 +219,29 @@ out, the model reviews the project against the checks (without changing code), t
 short note, and adds the next items for the rest under `## Goal cycle N` in `TODO.md`. The loop stops when every
 check passes (and your `check_command`, if you set one) or a limit is reached.
 
+## Switching models and the benchmark
+
+**Switch.** On the Control tab, the *Local models* card has a list of the models you can pick. Choose one and press
+**Switch**; **Back to default** starts your usual model again. Models you install in the Models tab are in the list by
+themselves. For a file you already have, open the Models tab and press **+ Add a model file I already have** (the file
+is not moved, and Qwen Live never deletes it). Switching needs llama.cpp's `llama-server`, and waits while the loop runs.
+
+**Benchmark.** In the Models tab, tick the models, choose the length and press **Start benchmark**:
+
+- *Short* has 8 tasks, *Full* has 20: writing code, fixing bugs in a small game that was made for this test, adding a
+  feature, planning in strict JSON, calling tools, leaving correct code alone, and (Full) two tasks with about 30,000
+  tokens of code to read.
+- Every answer is run against hidden tests, so the score is what the model got right, not how good it sounds. Reading and
+  writing speed are measured too, and the result is kept with your hardware and settings.
+- A task that takes longer than the time you allow (4 to 60 minutes) counts as not solved, and is listed separately.
+- Your default model is measured with its own settings. Others are started one at a time, on your biggest graphics card or
+  on all of them, and your usual model is started again at the end, also when you cancel.
+- Scores can move by a task or two between runs. Use 2 or 3 runs when two models are close.
+- It needs [Node.js](https://nodejs.org) 20 or newer to check the answers. The tested code cannot read your files, write
+  files or start programs.
+
+To check the benchmark itself without a model: `python dashboard/fullbench.py selftest`.
+
 ## Paid engines and the mentor (optional)
 
 Everything works with your local model alone. If you want a bigger model for a hard stretch, the **Control** tab has:
@@ -284,7 +308,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
 | `loop.keep_work` | Carry unfinished but working code into the next try (see above). Default on. |
 | `loop.kill_guard` | Stop the coding agent from killing processes by name or wildcard, or by the ID of a program its task did not start (installs `hooks/PreToolUse.js` as Cline's PreToolUse hook; a hook of your own is left alone). Default on. |
-| `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`. |
+| `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`, `extra_models` (model files you already have, with their own settings: `[{"file": "D:\\models\\name.gguf", "name": "My model", "ctx": 65536, "args": ["-ngl", "999", "--jinja"]}]`; `args` replaces the automatic settings and is optional). |
 | `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |
 | `loop.rules_file` | A rules file given in full to every coding task, before the lessons. Default `rules/code-standards.md` (complete code, logic apart from drawing, contract first, edit don't rewrite, reproduce bugs first, keep real assets). Empty to leave it out. |
 | `loop.lessons_chars` | How much of `data/lessons/lessons.md` (standing rules first, then the lessons) goes into every coding task. Default 6000 characters; 0 leaves them out. |
@@ -359,7 +383,7 @@ dashboard/              the web server (Python standard library + psutil) and th
 scripts/                the TODO loop, stop scripts, an example check script
 hooks/                  the kill guard (Cline PreToolUse hook the loop installs)
 rules/                  code-standards.md, given to every coding task
-tests/                  offline tests for the paid engines, the mentor and remote access
+tests/                  offline tests for the paid engines, the mentor, remote access, model switching and the benchmark
 examples/tiny-notes/    a small project to try the loop on
 data/                   created on first start: logs, lessons, backups, downloads (not in git)
 ```
