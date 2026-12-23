@@ -46,20 +46,6 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
 
 Version **1.14.0** · [Changelog](CHANGELOG.md) · MIT licence
 
-## Which release should I use?
-
-Two releases are kept on the [Releases page](https://github.com/emilk143/qwen4-live-dashboard/releases):
-
-| | **1.14.0** (latest) | **1.9.0** (older, kept on purpose) |
-|---|---|---|
-| Best for | Most people: one graphics card for Qwen and a second one free for ComfyUI (art, music, sound), or a single card | Running Qwen spread over all your graphics cards, with ComfyUI started and stopped by hand |
-| ComfyUI | Started **automatically** for items that need it (when the current mode leaves it a card), leftover jobs dropped after each try, closed again afterwards to give its memory back | Started and stopped by you (Control tab or the mode buttons); an item that needs ComfyUI waits until you start it |
-| Modes | All the modes the Setup tab makes (Normal, Fast, All GPUs, Light + ComfyUI). In All GPUs ComfyUI is never started automatically, because that mode uses its card | The same modes, switched by hand |
-| Also in it | Models tab (find, install, benchmark and switch local models), kill guard, "need you" light, 10 faces, answering Needs-you items while the loop runs, lighter page updates for phones, plan contracts and a code standards file, project-scoped planning and review, fixes (try history, saving names, redirect restart), 1.12.0's safety and reliability fixes (only its own pages can send commands, error log and badge, log roll-over, self-closing loop windows), and 1.13.0's optional paid engines, mentor and access from anywhere, kept work between tries, Restart moving to the project you picked, and 1.14.0's benchmark and picking your own model files | – |
-
-Both have everything up to 1.9.0 (Refine & Polish, Learning tab, goal mode, Play, ports). If you mostly run in
-All GPUs mode and do not use ComfyUI, 1.9.0 behaves the same as before; 1.14.0 also works in that mode.
-
 ## Supported Qwen 4 models
 
 Qwen 4 is currently released as one open-weight model: **Qwen4-35B-A3B**, a mixture-of-experts model (35B
