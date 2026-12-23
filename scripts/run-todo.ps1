@@ -437,8 +437,8 @@ function Wait-ForServer([int]$Minutes = 20) {
 function Get-ShortText([string]$t, [int]$n = 100) { if ($t.Length -gt $n) { $t.Substring(0, $n) + '...' } else { $t } }
 # Prompts go to cline.cmd as one argument: one line, no double quotes (Windows PowerShell 5.1 mangles them).
 function ConvertTo-PromptText([string]$t) { ($t -replace '"', "'" -replace '[\r\n]+', ' ').Trim() }
-# The saved lessons go into every coding task: the standing rules (paragraphs starting '**Standing rule') and the
-# numbered lessons, most useful first, cut to loop.lessons_chars characters (0 = leave them out). Nothing is written to
+# The saved lessons go into every coding task: the standing rules (paragraphs starting '**Standing rule'), the lessons
+# of the model that is working (numbered, see lessonbook.py) and the shared ones ("- " lines), cut to loop.lessons_chars characters (0 = leave them out). Nothing is written to
 # the user's own Cline settings or to the project.
 $LessonsChars = [int](Get-Opt 'lessons_chars' 6000)
 # Kill guard (loop.kill_guard, default on): Cline is started with QWEN_LOOP=1, and hooks\PreToolUse.js is installed as
@@ -477,15 +477,18 @@ function Get-RulesText {
 }
 function Get-LessonsText {
   if ($LessonsChars -le 0 -or -not (Test-Path $lessonsFile)) { return '' }
-  $rules = @(); $lessons = @()
+  $rules = @(); $lessons = @(); $shared = @(); $inShared = $false
   foreach ($l in [System.IO.File]::ReadAllLines($lessonsFile, [System.Text.Encoding]::UTF8)) {
     if ($l -match '^\*\*Standing rule') { $rules += $l.Trim() }
+    elseif ($l -match '^SHARED LESSONS') { $inShared = $true }
+    elseif ($l -match '^(RULES FOR|LESSONS OF) ') { $inShared = $false }
+    elseif ($inShared -and $l -match '^- \S') { $shared += $l.Substring(2).Trim() }   # lessons every model gets
     elseif ($l -match '^\s*\d+\.\s+\S') { $lessons += $l.Trim() }
     elseif ($l.Trim() -and $lessons.Count -gt 0 -and $l -match '^\s+\S') { $lessons[-1] += ' ' + $l.Trim() }
   }
-  if ($rules.Count -eq 0 -and $lessons.Count -eq 0) { return '' }
+  if ($rules.Count + $lessons.Count + $shared.Count -eq 0) { return '' }
   $out = ''
-  foreach ($x in ($rules + $lessons)) {
+  foreach ($x in ($rules + $lessons + $shared)) {
     if (($out.Length + $x.Length) -gt $LessonsChars) { break }
     $out += ' ' + ($x -replace '\*\*', '')
   }

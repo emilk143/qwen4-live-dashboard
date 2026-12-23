@@ -299,6 +299,9 @@ body.goalRev #phases,body.goalRev #plan,body.goalRev #planBar,body.goalRev #time
 .dropHint{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:18px;color:#fff;background:#0b1830cc;border-radius:10px;z-index:4;pointer-events:none}
 .dropping .dropHint{display:flex}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.lnModels{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}.lnModels:empty{display:none}.lnModels button{white-space:normal;text-align:left}.lnModels button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:700}
+#lnData code{overflow-wrap:anywhere}
+.lnFor{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:9px;font-size:11px;margin-left:6px}.lnSub{margin:12px 0 4px;font-weight:700}
 .lnStats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.lnStats .st{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:118px}
 .lnStats .st b{display:block;font-size:19px}.lnStats .st span{color:var(--mut);font-size:12px}
 .lnScore{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}@media(max-width:900px){.lnScore{grid-template-columns:1fr}}
@@ -800,12 +803,13 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 </section>
 
 <section class="view ctl" id="v-lessons" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)">
-  <div class="card" style="grid-column:1/-1"><h2>Scorecard <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">how well Qwen does, by kind of item, over time</span><span class="spacer"></span><button id="lnRefresh">↻</button></h2>
+  <div class="card" style="grid-column:1/-1"><h2>Scorecard <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">how well each model does, by kind of item, over time</span><span class="spacer"></span><button id="lnRefresh">↻</button></h2>
+    <div id="lnModels" class="lnModels" role="group" aria-label="Whose learning to show"></div><div id="lnWho" class="small" style="margin-bottom:8px"></div>
     <div id="lnStats" class="lnStats"></div>
     <div class="lnScore"><div style="min-width:0;overflow-x:auto"><table class="lnTbl" id="lnKinds"></table></div><div style="min-width:0"><div id="lnChart"></div><div class="small" id="lnChartNote"></div></div></div>
   </div>
   <div class="card"><h2>Waiting for your OK <span class="spacer"></span><button id="lnReview" title="Qwen reads its failed tries and proposes rule or prompt changes">🔍 Self-review now</button></h2>
-    <div class="small" style="margin-bottom:6px">Once a day Qwen reads its own failures and proposes changes. Nothing is applied until you approve it.</div>
+    <div class="small" style="margin-bottom:6px">Once a day the model that is working reads its own failures and proposes changes. Nothing is applied until you approve it.</div>
     <div id="lnProps"></div><details style="margin-top:8px"><summary class="small">Decided earlier</summary><div id="lnDecided" class="small"></div></details>
     <details style="margin-top:6px"><summary class="small">Extra planner rules you approved</summary><pre class="out" id="lnNotes" style="max-height:160px"></pre></details>
   </div>
@@ -816,10 +820,10 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div id="lnData" class="small"></div>
   </div>
   <div class="card" style="grid-column:1/-1"><h2>Lessons and what they did <span class="spacer"></span><button id="lnConsol" title="Merge duplicates and retire lessons with no measurable benefit">🧹 Consolidate now</button><button data-open="lessons">Open folder</button></h2>
-    <div class="small" style="margin-bottom:6px">Qwen writes a lesson after a failed or slow item. Before → after is the first-try pass rate of look-alike items in the 20 tries before and after the lesson was added. It is a rough hint: other changes happen at the same time. Once a week lessons are merged, and at most 3 with no measurable benefit are retired (kept in data/learn/retired-lessons.md).</div>
+    <div class="small" style="margin-bottom:6px">Each model writes its own lessons, after an item it failed or was slow on, and only gets its own and the shared ones. Before → after is the first-try pass rate of look-alike items in the 20 tries before and after the lesson was added. It is a rough hint: other changes happen at the same time. Once a week lessons are merged, and at most 3 with no measurable benefit are retired (kept in data/learn/retired-lessons.md).</div>
     <div id="lnLessons"></div><div id="lnConsolLog" class="small" style="margin-top:6px"></div>
     <details style="margin-top:8px"><summary class="small">Recent learning events</summary><div id="lnEvents" class="small"></div></details>
-    <details style="margin-top:6px"><summary class="small">The lessons file (with the standing rules)</summary><pre class="out" id="lessonsAll"></pre></details>
+    <details style="margin-top:6px"><summary class="small">What the model working now gets (standing rules, shared lessons, its own lessons)</summary><pre class="out" id="lessonsAll"></pre></details>
     <details style="margin-top:6px"><summary class="small">Retry note and the last task it learned from</summary><pre class="out" id="retryAll"></pre><pre class="out" id="lastTask" style="max-height:360px"></pre></details>
   </div>
 </section>
@@ -2333,10 +2337,21 @@ function lnChart(days, marks) {
   g += days.map((d, i) => i % step === 0 || i === n - 1 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" fill="var(--mut)" font-size="10">${d.day.slice(5)}</text>` : '').join('');
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${g}</svg>`;
 }
+let lnPick = null;
 async function loadLearn() {
   let d; try { d = await get('/api/learn'); } catch (e) { return; }
   if (!d.ok) { $('#lnStats').innerHTML = `<div class="small">${esc(d.msg || 'learn.py is not available')}</div>`; return; }
-  const sc = d.scorecard, o = sc.overall, ds = d.dataset;
+  // One button per model: its own numbers, lessons and rules. 'all' = every try together, and what all models share.
+  const books = d.books || [];
+  if (lnPick == null) lnPick = (books.find(b => b.active) || {id: 'all'}).id;
+  if (lnPick !== 'all' && !books.some(b => b.id === lnPick)) lnPick = 'all';
+  const bk = books.find(b => b.id === lnPick) || null;
+  $('#lnModels').innerHTML = books.length ? [...books.map(b => [b.id, b.name + (b.active ? ' (working now)' : '')]), ['all', 'Shared by all']].map(([id, n]) =>
+    `<button data-lnm="${esc(id)}" aria-pressed="${id === lnPick}">${esc(n)}</button>`).join('') : '';
+  $('#lnModels').querySelectorAll('[data-lnm]').forEach(b => b.onclick = () => { lnPick = b.dataset.lnm; loadLearn(); });
+  $('#lnWho').textContent = !books.length ? '' : bk ? `Only the tries ${bk.name} did, and the lessons it learned from them. No other model gets these lessons.`
+    : 'All tries together, and the lessons every model gets.';
+  const sc = bk ? bk.scorecard : d.scorecard, o = sc.overall, ds = d.dataset;
   const st = (v, l) => `<div class="st"><b>${v}</b><span>${l}</span></div>`;
   $('#lnStats').innerHTML = st(pct(o.first_pass), `first-try pass (${o.first_tries} items)`) + st((o.mins ?? '–') + ' min', 'per try') + st(o.tries_to_pass ?? '–', 'tries per passed item') +
     st(o.repeat_stops, 'stopped for repeating') + st(d.playbook.count, 'playbook recipes') + st((ds['plans.jsonl'] || 0) + ' + ' + (ds['code.jsonl'] || 0), 'training examples (plan + code)') + st(d.proposals.length, 'proposals waiting');
@@ -2348,7 +2363,7 @@ async function loadLearn() {
   }).join('');
   $('#lnChart').innerHTML = lnChart(days, sc.lesson_marks);
   $('#lnChartNote').textContent = 'First-try pass rate per day (all items). Dashed purple lines: a lesson was added that day (hover for which).';
-  $('#lnProps').innerHTML = d.proposals.length ? d.proposals.map(p => `<div class="lnProp"><div><span class="ty">${esc(p.type)}${p.target ? ' #' + p.target : ''}</span><b>${esc(p.title)}</b> <span class="small">${esc(p.t.slice(5, 16))}</span></div>
+  $('#lnProps').innerHTML = d.proposals.length ? d.proposals.map(p => `<div class="lnProp"><div><span class="ty">${esc(p.type)}${p.target ? ' #' + p.target : ''}</span><b>${esc(p.title)}</b> <span class="small">${esc(p.t.slice(5, 16))}</span>${p.model ? `<span class="lnFor">only for ${esc((books.find(b => b.id === p.book) || {name: p.model}).name)}</span>` : ''}</div>
     ${p.target_text ? `<p class="small">Now: ${esc(p.target_text)}</p>` : ''}${p.text && p.text !== '-' ? `<p>${p.type === 'edit-lesson' ? 'New: ' : ''}${esc(p.text)}</p>` : ''}<p class="small">Why: ${esc(p.why)}</p>
     <div class="btns"><button class="ok" data-lp="approve" data-id="${esc(p.id)}">✓ Approve</button><button class="no" data-lp="reject" data-id="${esc(p.id)}">✕ Reject</button></div></div>`).join('')
     : `<div class="small">Nothing waiting. ${d.state.last_selfreview ? 'Last self-review ' + esc(d.state.last_selfreview.slice(5, 16)) + (d.state.last_selfreview_note ? ': ' + esc(d.state.last_selfreview_note.slice(0, 160)) : '') : 'The first self-review runs between items.'}${d.flags.selfreview ? ' A self-review is queued.' : ''}</div>`;
@@ -2358,22 +2373,22 @@ async function loadLearn() {
     const r = await post('/api/learn', {action: b.dataset.lp, id: b.dataset.id}); toast(r.msg); loadLessons();
   });
   $('#lnDecided').innerHTML = d.decided.map(p => `<div>${p.status === 'approved' ? '✓' : '✕'} ${esc(p.title)} <span style="color:var(--mut)">(${esc(p.type)}, ${esc((p.decided || '').slice(5, 16))}${p.by ? ', by ' + esc(p.by) + (p.by_note ? ': ' + esc(p.by_note) : '') : ''})</span></div>`).join('') || 'None yet.';
-  $('#lnNotes').textContent = d.planner_notes || 'None yet.';
+  $('#lnNotes').textContent = [d.planner_notes ? (books.length ? 'For every model:\n' : '') + d.planner_notes.trim() : '', ...books.filter(b => b.planner_notes).map(b => 'Only for ' + b.name + ':\n' + b.planner_notes.trim())].filter(Boolean).join('\n\n') || 'None yet.';
   $('#lnPbCount').textContent = d.playbook.count + ' recipes';
   $('#lnPlaybook').innerHTML = d.playbook.recent.map(r => `<div class="lnRec"><b>${esc(r.item.slice(0, 140))}</b> <span class="small">${esc((r.kinds || []).join('/'))}${r.mins ? ', ' + r.mins + ' min' : ''}${r.attempts ? ', try ' + r.attempts : ''}</span>
     ${(r.plan || []).length ? '<ol>' + r.plan.slice(0, 4).map(s => `<li>${esc(s.replace(/^\d+\.\s*/, '').slice(0, 160))}</li>`).join('') + '</ol>' : ''}<div class="small">${esc((r.files || []).slice(0, 4).join(', '))}${r.check ? ' · proved by ' + esc(r.check.slice(0, 100)) : ''}</div></div>`).join('') || '<div class="small">No recipes yet.</div>';
   $('#lnData').innerHTML = `${ds['plans.jsonl'] || 0} plan examples (${ds['plans.jsonl_mb'] || 0} MB) and ${ds['code.jsonl'] || 0} code examples (${ds['code.jsonl_mb'] || 0} MB) in <code>${esc(ds.dir)}</code>.<br>Chat JSONL from passing items only, ready for a later fine-tune. Nothing is trained here.`;
   const vc = v => 'v-' + (v || '').replace(/\s/g, '');
-  $('#lnLessons').innerHTML = sc.lessons.map(l => { const b = l.benefit || {};
+  $('#lnLessons').innerHTML = (bk && bk.rules.length ? `<div class="lnSub">Rules only for ${esc(bk.name)}</div>` + bk.rules.map(r => `<div class="small" style="margin-bottom:6px">${esc(r.replace(/\*\*/g, ''))}</div>`).join('') + '<div class="lnSub">Lessons</div>' : '') + (sc.lessons.map(l => { const b = l.benefit || {};
     const nums = b.before != null || b.after != null ? `${pct(b.before)} → ${pct(b.after)} <span style="color:var(--mut)">(${b.n_before}/${b.n_after}, ${esc((b.kinds || []).join('/'))})</span>` : '';
     const vt = b.verdict === 'not tracked' ? 'older than tracking' : b.verdict;
-    return `<div class="lnLes"><b>${l.n}.</b><div>${esc(l.text)}<div class="small">${l.added ? 'added ' + esc(l.added.slice(5, 16)) + (l.approx ? ' (day only)' : '') : 'date unknown'}${l.sharpened ? ' · sharpened ' + esc(l.sharpened.slice(5, 16)) : ''}</div></div><div><span class="v ${vc(b.verdict)}" title="${esc(b.measured ? 'measured: ' + b.measured : '')}">${esc(vt)}</span><div class="small" style="margin-top:3px">${nums}</div></div></div>`; }).join('') || '<div class="small">No lessons yet.</div>';
-  $('#lnConsolLog').innerHTML = d.consolidations.map(c => `Consolidated ${esc(c.t.slice(5, 16))}: ${c.before} → ${c.after} lessons, ${c.dropped.length} retired, merged ${esc(c.merged)}`).join('<br>') + (d.flags.consolidate ? '<br>A consolidation is queued.' : '');
-  $('#lnEvents').innerHTML = d.events.map(e => `<div>${esc(e.t.slice(5, 16))} · ${esc(e.kind.replace(/_/g, ' '))}${e.text ? ': ' + esc(e.text.slice(0, 140)) : ''}${e.title ? ': ' + esc(e.title) : ''}${e.proposals != null ? ': ' + e.proposals + ' proposal(s) from ' + e.fails + ' failures' : ''}</div>`).join('') || 'None yet.';
+    return `<div class="lnLes"><b>${l.n}.</b><div>${esc(l.text)}<div class="small">${l.added ? 'added ' + esc(l.added.slice(5, 16)) + (l.approx ? ' (day only)' : '') : 'date unknown'}${l.sharpened ? ' · sharpened ' + esc(l.sharpened.slice(5, 16)) : ''}</div></div><div><span class="v ${vc(b.verdict)}" title="${esc(b.measured ? 'measured: ' + b.measured : '')}">${esc(vt)}</span><div class="small" style="margin-top:3px">${nums}</div></div></div>`; }).join('') || `<div class="small">${bk ? 'No lessons of its own yet. It writes one after a try that failed or was slow, and gets the shared ones until then.' : 'No lessons yet.'}</div>`);
+  $('#lnConsolLog').innerHTML = d.consolidations.filter(c => !bk || c.model === bk.model).map(c => `Consolidated ${esc(c.t.slice(5, 16))}: ${c.before} → ${c.after} lessons, ${c.dropped.length} retired, merged ${esc(c.merged)}`).join('<br>') + (d.flags.consolidate ? '<br>A consolidation is queued.' : '');
+  $('#lnEvents').innerHTML = d.events.map(e => `<div>${esc(e.t.slice(5, 16))} · ${esc(e.kind.replace(/_/g, ' '))}${e.model ? ' (' + esc((books.find(b => b.model === e.model) || {name: e.model}).name) + ')' : ''}${e.text ? ': ' + esc(e.text.slice(0, 140)) : ''}${e.title ? ': ' + esc(e.title) : ''}${e.proposals != null ? ': ' + e.proposals + ' proposal(s) from ' + e.fails + ' failures' : ''}</div>`).join('') || 'None yet.';
 }
 $('#lnRefresh').onclick = () => loadLessons();
-$('#lnReview').onclick = async () => { if (!confirm('Run the self-review between the next items? It takes Qwen about a minute.')) return; const r = await post('/api/learn', {action: 'selfreview'}); toast(r.msg); loadLearn(); };
-$('#lnConsol').onclick = async () => { if (!confirm('Consolidate the lessons between the next items? Duplicates are merged and at most 3 lessons with no measurable benefit are retired (backup kept).')) return; const r = await post('/api/learn', {action: 'consolidate'}); toast(r.msg); loadLearn(); };
+$('#lnReview').onclick = async () => { if (!confirm('Run the self-review of the model working now, between the next items? It takes about a minute.')) return; const r = await post('/api/learn', {action: 'selfreview'}); toast(r.msg); loadLearn(); };
+$('#lnConsol').onclick = async () => { if (!confirm('Consolidate the lessons of the model working now, between the next items? Duplicates are merged and at most 3 lessons with no measurable benefit are retired (backup kept).')) return; const r = await post('/api/learn', {action: 'consolidate'}); toast(r.msg); loadLearn(); };
 
 
 

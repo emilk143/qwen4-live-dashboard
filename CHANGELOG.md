@@ -4,6 +4,13 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [Unreleased]
+
+Learning
+- Every model now has its own lessons, rules, planner rules and daily self-review, learned only from its own tries. Lessons
+  in `data/lessons/shared.md` and the standing rules you had go to every model. The Learning tab has a button per model.
+- Your existing lessons move to the model that did most of your recorded tries (a backup is kept in `data/lessons/backups`).
+
 ## [1.15.0] - 2026-12-23
 
 Progress tab

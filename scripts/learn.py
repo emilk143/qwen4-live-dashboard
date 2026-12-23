@@ -1,5 +1,6 @@
 """Learning for the TODO loop: lessons the model writes itself, a playbook of what worked, a scorecard, a daily
 self-review (proposals that wait for the user's approval) and a fine-tune dataset. Nothing here trains a model.
+Every model has its own lessons, rules and self-review (lessonbook.py); the shared ones go to all of them.
 
     python learn.py pass        --project P --item-file F --mins M --attempts N   # after a passing item (after the commit)
     python learn.py reflect     --item-file F [--failed] [--outcome "..."]         # write a lesson from lessons\\last-task.txt
@@ -25,6 +26,14 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import planner  # noqa: E402  (features, item_terms, ask, PROMPT)
+import lessonbook  # noqa: E402  (the shared lessons and one book per model)
+for _d in (os.path.join(HERE, "dashboard"), os.path.join(os.path.dirname(HERE), "dashboard")):
+    if os.path.exists(os.path.join(_d, "modelwork.py")) and _d not in sys.path:
+        sys.path.append(_d)
+try:
+    import modelwork  # noqa: E402  (which model did which try)
+except ImportError:
+    modelwork = None
 
 
 
@@ -110,6 +119,67 @@ def ts(s):
 
 
 # ------------------------------------------------------------------ lessons file
+def store():
+    return lessonbook.Store(LESSONS_DIR)
+
+
+def model_id(row, periods=None):
+    if modelwork is None:
+        return lessonbook.book_id(row.get("model"))
+    m = modelwork.model_of(row, periods or [])
+    return "" if m == modelwork.UNKNOWN else lessonbook.book_id(m)
+
+
+def periods():
+    return jload(os.path.join(os.path.dirname(HIST), "model-periods.json"), [])
+
+
+def rows_of(rows, bid):
+    ps = periods()
+    return [r for r in rows if model_id(r, ps) == bid and not r.get("by")]
+
+
+def model_name(name):
+    if not name or modelwork is None:
+        return name or ""
+    title, bits, _ = modelwork.label(name)
+    return " \u00b7 ".join(x for x in (title, bits) if x)
+
+
+def book_store(model=""):
+    """The lesson books. The first time, the one list there was goes to the model that did most of the tries."""
+    s = store()
+    if not s.ready():
+        os.makedirs(LESSONS_DIR, exist_ok=True)
+        ps, count = periods(), {}
+        for r in jlines(HIST):
+            m = modelwork.model_of(r, ps) if modelwork else r.get("model")
+            if m and (modelwork is None or m != modelwork.UNKNOWN):
+                count[m] = count.get(m, 0) + 1
+        owner = max(count, key=count.get) if count else model
+        s.migrate(owner)
+        if owner:
+            st = jload(STATE, {})
+            st.setdefault("models", {})[lessonbook.book_id(owner)] = {k: st[k] for k in ("last_consolidate", "last_selfreview") if k in st}
+            jsave(STATE, st)
+    return s
+
+
+def activate(model=""):
+    """Called when a try is planned: lessons.md becomes the list of the model that is going to do it."""
+    s = book_store(model)
+    if s.activate(model):
+        event("lessons_for", text=model_name(model))
+        return True
+    return False
+
+
+def own_book(s, bid, model=""):
+    b = s.load(bid)
+    b["model"] = b["model"] or model or (s.active()["model"] if s.active()["id"] == bid else bid)
+    return b
+
+
 def split_lessons(text):
     """(head lines, [lesson texts], tail lines). Lessons are the '1. ...' lines; head holds the title and standing rules."""
     lines = text.splitlines()
@@ -124,26 +194,6 @@ def split_lessons(text):
         elif lines[i].strip() and body:      # a wrapped line belongs to the lesson above
             body[-1] += " " + lines[i].strip()
     return head, body, tail
-
-
-def join_lessons(head, body, tail):
-    while head and not head[-1].strip():
-        head = head[:-1]
-    return "\n".join(head + [""] + ["%d. %s" % (i + 1, b) for i, b in enumerate(body)] + tail) + "\n"
-
-
-def backup_lessons(tag):
-    os.makedirs(BACKUPS, exist_ok=True)
-    dst = os.path.join(BACKUPS, "lessons.before-%s-%s.md" % (tag, time.strftime("%Y%m%d-%H%M%S")))
-    shutil.copyfile(LESSONS, dst)
-    return dst
-
-
-def write_lessons(head, body, tail):
-    tmp = LESSONS + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(join_lessons(head, body, tail))
-    os.replace(tmp, LESSONS)
 
 
 def words(s):
@@ -164,10 +214,16 @@ def date_in(text):
     return "%04d-%02d-%02d 12:00:00" % (year, month, int(m.group(2)))
 
 
-def lesson_meta(body):
+def meta_file(bid):
+    return os.path.join(LEARN, "meta", (bid or "none") + ".json")
+
+
+def lesson_meta(body, bid=""):
     """One record per current lesson: when it was added, which kinds of item it came from. Kept in step with
     lessons.md by matching text (lessons get sharpened and merged, so exact text changes)."""
-    meta = jload(META, [])
+    meta = jload(meta_file(bid), None)
+    if meta is None:      # from before every model had its own lessons
+        meta = jload(META, [])
     out, used = [], set()
     for text in body:
         best, bi = 0.0, -1
@@ -187,8 +243,8 @@ def lesson_meta(body):
     return out
 
 
-def save_meta(metas):
-    jsave(META, metas)
+def save_meta(metas, bid):
+    jsave(meta_file(bid), metas)
 
 
 # ------------------------------------------------------------------ scorecard
@@ -235,8 +291,11 @@ def lesson_benefit(meta, rows):
     return res
 
 
-def scorecard():
+def scorecard(bid=None):
+    """All tries together, or one model's own tries and lessons (bid = its book)."""
     rows = jlines(HIST)
+    if bid is not None:
+        rows = rows_of(rows, bid)
     kinds = [k for k, _ in planner.KINDS] + ["other"]
 
     def stats(rs):
@@ -254,12 +313,18 @@ def scorecard():
     for d in days[-21:]:
         rs = [r for r in rows if r.get("t", "").startswith(d)]
         by_day.append(dict(stats(rs), day=d, kinds={k: rate(first_tries(rs, [k])) for k in kinds if first_tries(rs, [k])}))
-    head, body, _ = split_lessons(read(LESSONS))
-    metas = lesson_meta(body)
+    s = store()
+    if s.ready():
+        book, shared = s.load(bid if bid is not None else lessonbook.SHARED), s.load(lessonbook.SHARED)
+        body, n_rules = book["lessons"], len(shared["rules"]) + (len(book["rules"]) if bid is not None else 0)
+    else:
+        head, body, _ = split_lessons(read(LESSONS))
+        n_rules = len([l for l in head if l.startswith("**Standing rule")])
+    metas = lesson_meta(body, bid if bid is not None else lessonbook.SHARED)
     lessons = [dict(m, n=i + 1, benefit=lesson_benefit(m, rows)) for i, m in enumerate(metas)]
     marks = [{"t": m.get("added"), "n": m["n"], "text": m["text"][:90]} for m in lessons if m.get("added") and not m.get("approx")]
     return {"overall": stats(rows), "by_kind": by_kind, "by_day": by_day, "lessons": lessons, "lesson_marks": marks,
-            "standing_rules": len([l for l in head if l.startswith("**Standing rule")])}
+            "standing_rules": n_rules}
 
 
 # ------------------------------------------------------------------ playbook (recipes from passing items)
@@ -321,7 +386,7 @@ def do_pass(a):
     checks = [c.strip() for c in checks if "the project check" not in c.lower() and "it passes" != c.strip().lower()] or checks
     retry = read(os.path.join(LESSONS_DIR, "retry-note.txt"), 1500).strip()
     rec = {"t": now(), "project": os.path.basename(a.project.rstrip("\\/")), "commit": commit, "item": item[:400],
-           "kinds": f["kinds"], "words": f["words"], "names": [n for n in planner.item_terms(item)[0]][:10],
+           "model": planner.tried_by(a.project, item, a.url)[0], "kinds": f["kinds"], "words": f["words"], "names": [n for n in planner.item_terms(item)[0]][:10],
            "plan": compact_plan(plan) if plan else [], "plan_type": ptype, "files": files[:8], "funcs": funcs,
            "check": (checks[-1] if checks else "")[:240], "mins": a.mins, "attempts": a.attempts,
            "earlier_fail": re.sub(r"\s+", " ", retry)[:300] if a.attempts > 1 else ""}
@@ -401,8 +466,13 @@ def recipes_text(item, n=2, limit=1400, project=None):
     return txt[:limit]
 
 
+def notes_file(bid):
+    return NOTES if not bid or bid == lessonbook.SHARED else os.path.join(LEARN, "planner-notes", bid + ".md")
+
+
 def planner_notes():
-    t = read(NOTES).strip()
+    own = store().active()["id"]
+    t = "\n".join(x for x in (read(NOTES).strip(), read(notes_file(own)).strip() if own else "") if x)
     return ("\n\nExtra rules approved by the user:\n" + t) if t else ""
 
 
@@ -484,9 +554,19 @@ def do_reflect(a):
     if not task.strip():
         return {"status": "fail", "why": "no last-task.txt"}
     item = read(a.item_file).strip() if a.item_file else ""
-    head, body, tail = split_lessons(read(LESSONS))
-    numbered = "\n".join("%d. %s" % (i + 1, b) for i, b in enumerate(body))
-    user = "YOUR CURRENT LESSONS:\n" + numbered + "\n\nTHE TASK (" + (a.outcome or "") + "):\n" + task[-40000:]
+    # The lesson belongs to the model that did the try, also when another one runs by now.
+    model = planner.tried_by(a.project, item, a.url)[0] if a.project else planner.model_now(a.url)
+    s = book_store(model)
+    s.pull()
+    model = model or s.active()["model"]
+    if not model:
+        return {"status": "ok", "action": "none (no model name)", "lesson": ""}
+    book = own_book(s, lessonbook.book_id(model), model)
+    body, bid = book["lessons"], book["id"]
+    shared = s.load(lessonbook.SHARED)["lessons"]
+    numbered = "\n".join("%d. %s" % (i + 1, b) for i, b in enumerate(body)) or "(none yet)"
+    user = ("LESSONS YOU ALREADY GET FROM THE SHARED LIST (do not repeat them, they have no number):\n" + "\n".join("- " + b for b in shared)
+            + "\n\n" if shared else "") + "YOUR CURRENT LESSONS:\n" + numbered + "\n\nTHE TASK (" + (a.outcome or "") + "):\n" + task[-40000:]
     if a.dry:
         return {"status": "dry", "chars": len(user)}
     msgs = [{"role": "system", "content": REFLECT_PROMPT}, {"role": "user", "content": user}]
@@ -506,33 +586,33 @@ def do_reflect(a):
     if rm and a.failed:
         rl = [l.strip() for l in rm.group(1).splitlines() if l.strip().startswith(("-", "*")) or re.match(r"\d+[.)]", l.strip())]
         retry = "\n".join(rl[:5])
-    out = {"status": "ok", "action": kind.lower(), "lesson": ""}
+    out = {"status": "ok", "action": kind.lower(), "lesson": "", "model": model}
     f = planner.features(item) if item else {"kinds": []}
-    metas = lesson_meta(body)
+    metas = lesson_meta(body, bid)
     stamp = "(%s %d)" % (MONTHS[dt.date.today().month - 1], dt.date.today().day)
     if kind != "NONE" and 15 <= len(text) <= 700:
         if not re.search(r"\((%s) \d{1,2}\)\s*\.?$" % "|".join(MONTHS), text):
             text = text.rstrip(". ") + ". " + stamp
-        backup_lessons("lesson")
+        s.backup("lesson", bid)
         if kind == "SHARPEN" and m.group(2) and 1 <= int(m.group(2)) <= len(body):
             i = int(m.group(2)) - 1
             body[i] = text
             metas[i] = dict(metas[i], text=text, sharpened=now(), kinds=sorted(set(metas[i].get("kinds") or []) | set(f["kinds"])))
             out["lesson"] = "%d. %s" % (i + 1, text)
-            event("lesson_sharpened", n=i + 1, text=text, item=item[:200])
+            event("lesson_sharpened", n=i + 1, text=text, item=item[:200], model=model)
         else:
-            if any(jac(text, b) >= 0.6 for b in body):
+            if any(jac(text, b) >= 0.6 for b in body + shared):
                 out.update(action="duplicate", lesson=text)
             else:
                 body.append(text)
                 metas.append({"text": text, "added": now(), "approx": False, "kinds": f["kinds"], "source": item[:200], "outcome": a.outcome,
                               "project": os.path.basename(a.project.rstrip("\\/")) if a.project else None})
                 out["lesson"] = "%d. %s" % (len(body), text)
-                event("lesson_added", n=len(body), text=text, item=item[:200], kinds=f["kinds"])
+                event("lesson_added", n=len(body), text=text, item=item[:200], kinds=f["kinds"], model=model)
                 if len(body) > CAP:
                     open(os.path.join(LEARN, "consolidate-now.flag"), "w").close()
-        write_lessons(head, body, tail)
-        save_meta(metas)
+        s.save(book)
+        save_meta(metas, bid)
     if retry:
         with open(os.path.join(LESSONS_DIR, "retry-note.txt"), "w", encoding="utf-8") as fh:
             fh.write(retry + "\n")
@@ -549,11 +629,14 @@ MERGED: <old numbers merged, like 3+7, 5+9+12, or none>"""
 
 
 def do_consolidate(a):
-    head, body, tail = split_lessons(read(LESSONS))
+    s = book_store()
+    s.pull()
+    book = own_book(s, s.active()["id"])
+    body, bid = book["lessons"], book["id"]
     if not body:
         return {"status": "skip", "why": "no lessons"}
-    rows = jlines(HIST)
-    metas = lesson_meta(body)
+    rows = rows_of(jlines(HIST), bid)
+    metas = lesson_meta(body, bid)
     bens = [lesson_benefit(m, rows) for m in metas]
     # At most 3 lessons are retired per consolidation, worst first; they are kept in learn\retired-lessons.md.
     drop = sorted([i for i, b in enumerate(bens) if b.get("verdict") == "no benefit"], key=lambda i: bens[i].get("delta", 0))[:3]
@@ -585,21 +668,23 @@ def do_consolidate(a):
         nm.append({"text": t, "added": dates[0] if dates else None, "approx": any(m.get("approx") for m in src),
                    "kinds": sorted({k for m in src for k in (m.get("kinds") or [])}), "source": "merged" if len(src) > 1 else src[0].get("source"),
                    "project": src[0].get("project") if len({m.get("project") for m in src}) == 1 else None})
-    bak = backup_lessons("consolidate")
+    bak = s.backup("consolidate", bid)
     if dropped:
         with open(os.path.join(LEARN, "retired-lessons.md"), "a", encoding="utf-8") as fh:
             for d in dropped:
                 b = d["benefit"]
                 fh.write("- %s  [retired %s: first-try pass %s -> %s over %s/%s look-alike items]\n" % (
                     d["text"], now()[:10], b.get("before"), b.get("after"), b.get("n_before"), b.get("n_after")))
-    write_lessons(head, new, tail)
-    save_meta(nm)
+    book["lessons"] = new
+    s.save(book)
+    save_meta(nm, bid)
     st = jload(STATE, {})
     st["last_consolidate"] = now()
+    st.setdefault("models", {}).setdefault(bid, {})["last_consolidate"] = now()
     jsave(STATE, st)
-    rep = {"t": now(), "before": len(body), "after": len(new), "dropped": dropped, "merged": merged, "backup": bak}
+    rep = {"t": now(), "before": len(body), "after": len(new), "dropped": dropped, "merged": merged, "backup": bak, "model": book["model"]}
     jappend(os.path.join(LEARN, "consolidations.jsonl"), rep)
-    event("consolidated", before=len(body), after=len(new), dropped=len(dropped), merged=merged)
+    event("consolidated", before=len(body), after=len(new), dropped=len(dropped), merged=merged, model=book["model"])
     return dict(rep, status="ok")
 
 
@@ -628,28 +713,37 @@ def failures_since(rows, since):
 
 
 def do_selfreview(a):
-    rows = jlines(HIST)
+    s = book_store()
+    s.pull()
+    book = own_book(s, s.active()["id"])
+    bid, shared = book["id"], s.load(lessonbook.SHARED)
+    rows = rows_of(jlines(HIST), bid)      # only this model's own tries: another model's mistakes are not its lessons
     st = jload(STATE, {})
-    since = ts(st.get("last_selfreview", "")) or (dt.datetime.now() - dt.timedelta(days=1))
+    mine = st.setdefault("models", {}).setdefault(bid, {})
+    since = ts(mine.get("last_selfreview", "")) or (dt.datetime.now() - dt.timedelta(days=1))
     since = min(since, dt.datetime.now() - dt.timedelta(hours=24))
     fails = failures_since(rows, since)
     if not fails and not a.force:
         return {"status": "skip", "why": "no failures since the last review"}
     if not fails:
         fails = [r for r in rows if r.get("result") != "passed"][-12:]
-    sc = scorecard()
-    head, body, _ = split_lessons(read(LESSONS))
-    rules = "\n".join(l[:400] for l in head if l.startswith("**Standing rule"))
+    if not fails:
+        return {"status": "skip", "why": "no failed tries of this model yet"}
+    sc = scorecard(bid)
+    body = book["lessons"]
+    rules = "\n".join(l[:400] for l in shared["rules"] + book["rules"])
     lessons = "\n".join("%d. %s [%s]" % (i + 1, l["text"][:300], l["benefit"].get("verdict")) for i, l in enumerate(sc["lessons"]))
     kinds = "\n".join("- %s: %s first tries, first-try pass %s, %s min per try, %s repeat stops" % (
         k, v["first_tries"], ("%d%%" % round(100 * v["first_pass"])) if v["first_pass"] is not None else "-", v["mins"], v["repeat_stops"])
         for k, v in sc["by_kind"].items() if v["tries"])
     flist = "\n".join("- [%s] %s (%s, %s min, try %s): %s" % (r["t"][5:16], r["item"][:220], "/".join(r.get("kinds", [])),
                                                                r.get("mins"), r.get("attempt"), r.get("why", "")[:160]) for r in fails[-25:])
-    pending = [p for p in jload(PROPOSALS, []) if p.get("status") == "pending"]
-    user = ("RECENT FAILED TRIES (%d):\n%s\n\nPASS RATES BY KIND (all time):\n%s\n\nSTANDING RULES:\n%s\n\nLESSONS [measured benefit]:\n%s\n\n"
+    pending = [p for p in jload(PROPOSALS, []) if p.get("status") == "pending" and p.get("book", bid) == bid]
+    user = ("RECENT FAILED TRIES (%d):\n%s\n\nPASS RATES BY KIND (all time):\n%s\n\nSTANDING RULES:\n%s\n\nYOUR LESSONS [measured benefit]:\n%s\n\n"
+            "LESSONS SHARED WITH EVERY MODEL (you cannot change these):\n%s\n\n"
             "EXTRA PLANNER RULES:\n%s\n\nPROPOSALS STILL WAITING FOR THE USER (do not repeat them):\n%s") % (
-        len(fails), flist, kinds, rules, lessons, read(NOTES).strip() or "(none)",
+        len(fails), flist, kinds, rules, lessons or "(none yet)",
+        "\n".join("- " + t[:300] for t in shared["lessons"]) or "(none)", planner_notes().strip() or "(none)",
         "\n".join("- " + p["title"] for p in pending) or "(none)")
     if a.dry:
         return {"status": "dry", "chars": len(user), "fails": len(fails)}
@@ -666,7 +760,7 @@ def do_selfreview(a):
                 continue
         elif len(g["TEXT"]) < 15:
             continue
-        p = {"id": "p%s-%d" % (time.strftime("%m%d%H%M%S"), len(props) + 1), "t": now(), "status": "pending", "type": typ,
+        p = {"id": "p%s-%d" % (time.strftime("%m%d%H%M%S"), len(props) + 1), "t": now(), "status": "pending", "type": typ, "book": bid, "model": book["model"],
              "title": g["TITLE"][:80] or typ, "text": g["TEXT"][:700], "why": g["WHY"][:500]}
         if tgt and typ.endswith("lesson"):
             p["target"] = int(tgt.group())
@@ -675,11 +769,28 @@ def do_selfreview(a):
     allp = jload(PROPOSALS, [])
     allp.extend(props[:3])
     jsave(PROPOSALS, allp)
-    st["last_selfreview"] = now()
+    st["last_selfreview"] = mine["last_selfreview"] = now()
     st["last_selfreview_note"] = ans.strip()[:300] if not props else ""
     jsave(STATE, st)
-    event("selfreview", proposals=len(props[:3]), fails=len(fails))
+    event("selfreview", proposals=len(props[:3]), fails=len(fails), model=book["model"])
     return {"status": "ok", "proposals": len(props[:3]), "fails": len(fails), "answer": ans[:400] if not props else ""}
+
+
+def proposal_book(s, p):
+    """The book a proposal is about. Proposals from before every model had its own are about whichever book has that text."""
+    if p.get("book"):
+        return own_book(s, p["book"], p.get("model", ""))
+    books = [s.load(lessonbook.SHARED)] + s.books()
+    want = p.get("applied") if p.get("status") == "approved" else p.get("target_text")
+    if want and p.get("type") != "planner":
+        return max(books, key=lambda b: max([jac(want, x) for x in b["lessons"] + b["rules"]] or [0]))
+    return books[0]
+
+
+def lessons_for(p):
+    """The numbered lessons a proposal has to be judged against (used by the mentor)."""
+    s = book_store()
+    return proposal_book(s, p)["lessons"] if s.ready() else []
 
 
 def decide(pid, approve, by="", note=""):
@@ -695,27 +806,30 @@ def decide(pid, approve, by="", note=""):
         jsave(PROPOSALS, allp)
         event("proposal_rejected", id=pid, title=p["title"])
         return True, "Rejected. Nothing changed."
-    head, body, tail = split_lessons(read(LESSONS))
+    s = book_store()
+    s.pull()
+    book = proposal_book(s, p)
+    body, bid = book["lessons"], book["id"]
+    whom = "every model" if bid == lessonbook.SHARED else model_name(book["model"])
     stamp = "%s %d" % (MONTHS[dt.date.today().month - 1], dt.date.today().day)
     if p["type"] == "rule":
-        backup_lessons("rule")
+        s.backup("rule", bid)
         para = "**Standing rule: %s (self-review, approved %s).** %s" % (p["title"].rstrip("."), stamp, p["text"])
-        last = max([i for i, l in enumerate(head) if l.startswith("**Standing rule")] or [len(head) - 1])
-        head = head[:last + 1] + ["", para] + head[last + 1:]
-        write_lessons(head, body, tail)
-        msg = "Added the standing rule to lessons.md."
+        book["rules"].append(para)
+        s.save(book)
+        msg = "Added the standing rule for %s. It counts from the next item." % whom
     elif p["type"] == "planner":
-        os.makedirs(LEARN, exist_ok=True)
-        with open(NOTES, "a", encoding="utf-8") as fh:
+        os.makedirs(os.path.dirname(notes_file(bid)), exist_ok=True)
+        with open(notes_file(bid), "a", encoding="utf-8") as fh:
             fh.write("- %s (approved %s)\n" % (p["text"].strip(), stamp))
-        msg = "Added to the planner rules. The next plan uses it."
+        msg = "Added to the planner rules for %s. Its next plan uses it." % whom
     else:
         tt = p.get("target_text", "")
         idx = max(range(len(body)), key=lambda i: jac(tt, body[i])) if body else -1
         if idx < 0 or jac(tt, body[idx]) < 0.6:
             return False, "That lesson changed since the review; reject this and wait for the next review."
-        backup_lessons(p["type"])
-        metas = lesson_meta(body)
+        s.backup(p["type"], bid)
+        metas = lesson_meta(body, bid)
         if p["type"] == "drop-lesson":
             body.pop(idx)
             metas.pop(idx)
@@ -724,8 +838,8 @@ def decide(pid, approve, by="", note=""):
             body[idx] = p["text"]
             metas[idx] = dict(metas[idx], text=p["text"], sharpened=now())
             msg = "Replaced lesson %d." % (idx + 1)
-        write_lessons(head, body, tail)
-        save_meta(metas)
+        s.save(book)
+        save_meta(metas, bid)
     p.update(status="approved", decided=now())
     jsave(PROPOSALS, allp)
     event("proposal_approved", id=pid, title=p["title"], type=p["type"])
@@ -734,19 +848,27 @@ def decide(pid, approve, by="", note=""):
 
 # ------------------------------------------------------------------ scheduling and the dashboard view
 def do_due(a):
+    activate(planner.model_now(a.url))
+    bid = store().active()["id"]
+    if not bid:
+        return {"status": "nothing due"}
     st = jload(STATE, {})
     out = {}
     cflag, sflag = os.path.join(LEARN, "consolidate-now.flag"), os.path.join(LEARN, "selfreview-now.flag")
     if "since" not in st:     # first run: start the clocks now
         st.update(since=now(), last_consolidate=now())
         jsave(STATE, st)
-    lc = ts(st.get("last_consolidate", "")) or dt.datetime.now()
+    mine = st.setdefault("models", {}).get(bid)
+    if mine is None:          # a new model: its first self-review comes after a day of its own work
+        mine = st["models"][bid] = {"last_consolidate": now(), "last_selfreview": now()}
+        jsave(STATE, st)
+    lc = ts(mine.get("last_consolidate", "")) or dt.datetime.now()
     if os.path.exists(cflag) or dt.datetime.now() - lc >= dt.timedelta(days=7):
         if os.path.exists(cflag):
             os.remove(cflag)
         a.force = True
         out["consolidate"] = do_consolidate(a)
-    ls = ts(st.get("last_selfreview", ""))
+    ls = ts(mine.get("last_selfreview", ""))
     if os.path.exists(sflag) or not ls or dt.datetime.now() - ls >= dt.timedelta(hours=20):
         forced = os.path.exists(sflag)
         if forced:
@@ -756,12 +878,39 @@ def do_due(a):
     return dict(out, status="ok" if out else "nothing due")
 
 
+def model_books():
+    """One entry per model that has lessons or did tries, the one working now first."""
+    s = store()
+    if not s.ready():
+        return []
+    act, names, ps = s.active(), {}, periods()
+    for r in jlines(HIST):
+        m = modelwork.model_of(r, ps) if modelwork else r.get("model")
+        if m and m != "?":
+            names[lessonbook.book_id(m)] = m
+    for b in s.books():
+        names[b["id"]] = b["model"] or names.get(b["id"]) or b["id"]
+    if act["id"]:
+        names[act["id"]] = act["model"]
+    state, out = jload(STATE, {}).get("models", {}), []
+    for bid, m in names.items():
+        b = s.load(bid)
+        out.append({"id": bid, "model": m, "name": model_name(m), "active": bid == act["id"], "scorecard": scorecard(bid), "rules": b["rules"],
+                    "planner_notes": read(notes_file(bid)), "state": state.get(bid, {})})
+    short = [b["name"] for b in out]
+    for b in out:
+        if short.count(b["name"]) > 1 and modelwork:      # the same model in two builds of the same size
+            title, _, quant = modelwork.label(b["model"])
+            b["name"] = " \u00b7 ".join(x for x in (title, re.sub(r"^(?:[A-Z0-9]+-)+(?=I?Q)", "", quant)) if x)
+    return sorted(out, key=lambda b: (not b["active"], -b["scorecard"]["overall"]["tries"]))
+
+
 def view():
     sc = scorecard()
     st = jload(STATE, {})
     recs = jlines(PLAYBOOK)
     props = jload(PROPOSALS, [])
-    return {"scorecard": sc, "state": st, "dataset": dataset_counts(),
+    return {"scorecard": sc, "books": model_books(), "state": st, "dataset": dataset_counts(),
             "playbook": {"count": len(recs), "recent": [{k: r.get(k) for k in ("t", "item", "kinds", "plan", "files", "funcs", "check", "mins", "attempts")}
                                                        for r in recs[-8:][::-1]]},
             "proposals": [p for p in props if p.get("status") == "pending"],
@@ -780,7 +929,7 @@ def request(what):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["pass", "reflect", "due", "consolidate", "selfreview", "scorecard", "playbook", "status", "backfill"])
+    ap.add_argument("mode", choices=["pass", "reflect", "due", "consolidate", "selfreview", "scorecard", "playbook", "status", "backfill", "activate"])
     ap.add_argument("--project", default="")
     ap.add_argument("--item-file")
     ap.add_argument("--mins", type=float, default=0)
@@ -809,6 +958,8 @@ def main():
             r = do_selfreview(a)
         elif a.mode == "scorecard":
             r = scorecard()
+        elif a.mode == "activate":
+            r = {"switched": activate(planner.model_now(a.url)), "model": store().active()["model"]}
         elif a.mode == "backfill":
             r = backfill([p for p in a.project.split(";") if p])
         elif a.mode == "playbook":

@@ -332,6 +332,7 @@ def note_model(project, item, url):
                 json.dump({"key": _item_key(project, item), "model": m}, fh)
         except OSError:
             pass
+    return m
 
 
 def tried_by(project, item, url):
@@ -535,7 +536,12 @@ def main():
                 extra.append(["## The item just before it in TODO.md (for words like 'the same file')", prev[-1].strip()[:1500], ""])
             break
     if a.mode == "plan":
-        note_model(a.project, item, a.url)
+        running = note_model(a.project, item, a.url)
+        try:   # every model has its own lessons: the coding agent gets the list of the one that does this try
+            import learn
+            learn.activate(running)
+        except Exception as e:  # noqa: BLE001
+            print("lessons: %s" % e, file=sys.stderr)
         try:   # learn.py: 1-2 recipes from similar items that passed (the playbook), kept short so reading stays quick
             import learn
             learn.set_data(os.path.dirname(os.path.dirname(HIST)))

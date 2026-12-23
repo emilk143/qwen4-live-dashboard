@@ -260,7 +260,7 @@ def review(limit=3):
         why = not_ready(c)
         if why:
             return {"done": done, "why": why}
-        _, body, _ = learn.split_lessons(learn.read(learn.LESSONS))
+        body = learn.lessons_for(p)      # the lessons of the model this proposal is for
         user = ("TYPE: %s\nTITLE: %s\nTEXT: %s\nWHY: %s\n%s\nCURRENT LESSONS:\n%s" % (
             p.get("type"), title, p.get("text"), p.get("why"), "REPLACES: %s\n" % p.get("target_text") if p.get("target_text") else "",
             "\n".join("%d. %s" % (i + 1, b[:300]) for i, b in enumerate(body))[:8000]))
