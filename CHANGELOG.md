@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [Unreleased]
+## [1.15.0] - 2026-12-23
 
 Progress tab
 - Models used: one tab per model that worked on the project, with its finished items, how often it was right on the first

@@ -42,9 +42,11 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
   and fall back to your own model at the limit. Off until you switch one on.
 - **Mentor (optional)**: a bigger paid model looks at a failed try and gives your model a direction for the next one.
 - **Access from anywhere (optional)**: open the dashboard on your phone away from home through Tailscale, with a password.
+- **Models used**: one tab per model that worked on a project (Progress tab), with its finished items, first-try rate, time
+  per item and why tries failed, plus a side-by-side comparison.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.14.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.15.0** · [Changelog](CHANGELOG.md) · MIT licence
 
 ## Supported Qwen 4 models
 
