@@ -241,6 +241,7 @@ model. It runs on your second graphics card when that has room, otherwise on the
 - A task that takes longer than the time you allow (4 to 60 minutes) counts as not solved, and is listed separately.
 - Your default model is measured with its own settings. Others are started one at a time, on your biggest graphics card or
   on all of them, and your usual model is started again at the end, also when you cancel.
+- Time: on a 16 GB graphics card one full run took 5 minutes with a fast model and 28 minutes with a slower one.
 - Scores can move by a task or two between runs. Use 2 or 3 runs when two models are close.
 - It needs [Node.js](https://nodejs.org) 20 or newer to check the answers. The tested code cannot read your files, write
   files or start programs.

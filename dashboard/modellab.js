@@ -228,7 +228,7 @@
 
   // ---------- the full benchmark
   const SEL = {ids: null, full: false, repeat: 1, limit_min: 8, cards: null};
-  const mins = s => s >= 6000 ? (s / 3600).toFixed(1) + ' h' : (s / 60).toFixed(s < 600 ? 1 : 0) + ' min';
+  const mins = s => s < 60 ? Math.round(s) + ' s' : s >= 6000 ? (s / 3600).toFixed(1) + ' h' : (s / 60).toFixed(s < 600 ? 1 : 0) + ' min';
   function renderFull() {
     const el = sec.querySelector('#mlFull'); if (!el || !V.full_info) return;
     const I = V.full_info, list = picks(), cards = V.specs.gpus.length;
