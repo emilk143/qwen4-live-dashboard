@@ -89,9 +89,9 @@ try:
     ml.llama_proc = lambda: None         # never look at real servers on this PC
     launched = []
 
-    def launch(exe, path, p, ctx, logname, console=False, extra=None):
+    def launch(exe, path, p, ctx, logname, console=False, extra=None, vision=None):
         launched.append(ml.server_args(path, p, ctx, extra=extra))
-        if "broken" in path:
+        if "broken" in path or vision and "noeyes" in vision["path"]:
             return subprocess.Popen([sys.executable, "-c", "raise SystemExit(1)"])
         return serve(os.path.basename(path))
     ml._launch = launch
@@ -114,6 +114,9 @@ try:
 
     serve("usual-model")
     check("the usual model is seen", (ml.serving() or {}).get("name") == "usual-model", ml.serving())
+    ml.HOOKS["has_default"] = lambda: False
+    check("a model that could not be started again is never stopped", not ml.start_use(mid)[0] and "Setup" in ml.start_use(mid)[1] and not ml.start_full([mid], False, 1, 8, "largest")[0])
+    ml.HOOKS["has_default"] = lambda: True
     loop["on"] = True
     check("no switching while the loop works", not ml.start_use(mid)[0] and not ml.start_restore()[0])
     loop["on"] = False
@@ -128,6 +131,60 @@ try:
     ml.start_use(bid)
     check("a model that does not start brings the default back", done() == "failed" and ml.serving()["name"] == "usual-model" and ml.state()["active"] is None, ml.JOB)
 
+    # ---- reading pictures: a small and a full-quality vision file, downloaded next to the model
+    F = lambda n, size: {"type": "file", "path": n, "size": size, "lfs": {"oid": "x"}}
+    names = lambda t: [(o["label"], o["path"]) for o in ml.pick_vision(t)]
+    check("small and full-quality vision files are offered", names([F("m-Q4_K_M.gguf", 9), F("mmproj-m-Q8_0.gguf", 60), F("mmproj-m-BF16.gguf", 100), F("mmproj-m-Q4_K_M.gguf", 40)])
+          == [("Small", "mmproj-m-Q4_K_M.gguf"), ("Full quality", "mmproj-m-BF16.gguf")])
+    check("near-equal files give one choice, none gives nothing", len(names([F("mmproj-F16.gguf", 100), F("mmproj-BF16.gguf", 100)])) == 1 and names([F("m.gguf", 9)]) == [])
+    ml.hf_json = lambda p: [F("mmproj-m-Q4_K_M.gguf", 40), F("mmproj-m-BF16.gguf", 100)]
+    ml._repo_of = lambda d: "maker/m"
+
+    def fetch(repo, files, dest, already=0):
+        out = [os.path.join(dest, os.path.basename(f["path"])) for f in files]
+        for f, o in zip(files, out):
+            open(o, "wb").write(b"x" * f["size"])
+        return out
+    ml._fetch = fetch
+    rows_before = len(ml.installed()["models"])
+    check("a file that was not offered is refused", not ml.handle_post("", {"action": "vision", "id": mid, "path": "../evil.gguf"})["ok"])
+    r = ml.handle_post("", {"action": "vision", "id": mid, "path": "mmproj-m-Q4_K_M.gguf"})
+    done()
+    v = ml.state()["downloads"][mid].get("vision")
+    o = ml.vision_options(mid)["options"]
+    check("the small one is downloaded and on", r["ok"] and v and os.path.isfile(v["path"]) and [x["on"] for x in o] == [True, False], (r, v, o))
+    check("it does not show up as a model of its own", len(ml.installed()["models"]) == rows_before, ml.installed()["models"])
+    exe = os.path.join(tmp, "eng", "llama-server.exe")
+    os.makedirs(os.path.dirname(exe))
+    card = lambda n, tot, used: {"uuid": n, "vram_total": tot * 2**30, "vram_used": used * 2**30}
+    ml.gpus = lambda: [card("small", 12, 0), card("big", 16, 0)]
+    check("without CUDA files the processor reads pictures", ml.vision_setup(exe, v, None)[0][-1] == "--no-mmproj-offload")
+    open(os.path.join(os.path.dirname(exe), "ggml-cuda.dll"), "w").close()
+    a, show = ml.vision_setup(exe, v, None)
+    check("a free second card reads pictures, the biggest runs the model", show == ["big", "small"] and a[-4:] == ["-dev", "CUDA0", "--mmproj-device", "CUDA1"], (a, show))
+    ml.gpus = lambda: [card("small", 12, 11), card("big", 16, 0)]
+    check("a full second card is left alone", ml.vision_setup(exe, v, None) == (["--mmproj", v["path"], "--image-max-tokens", "1024", "--no-mmproj-offload"], None))
+    check("no vision file means no extra settings", ml.vision_setup(exe, None, None) == ([], None))
+    lib = os.path.join(os.path.dirname(exe), "mtmd.dll")
+    open(lib, "wb").write(b"..some-long-vision-type-1\0..")
+    check("an engine without the reader is noticed", [ml.engine_knows(exe, k) for k in ("some-long-vision-type-1", "some-long-vision-type-2", "short", None)] == [True, False, None, None])
+    gg = os.path.join(tmp, "mmproj-t.gguf")
+    open(gg, "wb").write(b"GGUF..clip.projector_type" + b"\x08\0\0\0" + b"\x17" + b"\0" * 7 + b"some-long-vision-type-1" + b"rest")
+    check("the kind of vision file is read", ml._vision_type("maker/m", {"path": "mmproj-t.gguf"}, tmp) == "some-long-vision-type-1")
+    st = ml.state()
+    st["downloads"][mid]["vision"]["path"] = os.path.join(tmp, "noeyes.gguf")
+    ml.save_state(st)
+    ml.start_use(mid)
+    check("a vision file that does not load: the model runs without it and says so", done() == "done" and ml.state()["active"] == mid and any("cannot read pictures" in x for x in ml.JOB["log"]), ml.JOB)
+    ml.start_restore()
+    done()
+    st = ml.state()
+    st["downloads"][mid]["vision"] = v
+    ml.save_state(st)
+    open(exe, "w").close()
+    check("a model can have its own engine", ml.engine_of({"exe": exe}) == exe and ml.engine_of({"exe": "gone.exe"}) == ml.llama_exe())
+    check("turning it off keeps the file", ml.vision_off(mid)[0] and not ml.state()["downloads"][mid].get("vision") and os.path.isfile(v["path"]))
+
     # ---- the full benchmark over two picked models, with a pretend model that solves everything
     import fullbench as fb
     good, weak = fb.fake_server(), fb.fake_server(broken=("w1-departures", "t2-plan-json"))
@@ -136,7 +193,7 @@ try:
     ml.CFG["bench_port"] = free_port()
     bench = {}
 
-    def launch2(exe, path, p, ctx, logname, console=False, extra=None, cards=None):
+    def launch2(exe, path, p, ctx, logname, console=False, extra=None, cards=None, vision=None):
         launched.append((path, p, ctx, cards))
         if p == port:
             return serve(os.path.basename(path))

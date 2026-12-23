@@ -226,6 +226,11 @@ check passes (and your `check_command`, if you set one) or a limit is reached.
 themselves. For a file you already have, open the Models tab and press **+ Add a model file I already have** (the file
 is not moved, and Qwen Live never deletes it). Switching needs llama.cpp's `llama-server`, and waits while the loop runs.
 
+**Picture reading.** Many models can look at screenshots with a second "vision" file from the same maker. In the Models
+tab press **Picture reading** next to a model: when its maker offers them, you can choose a small file (less memory) or
+the full-quality one. For Muse Glimmer 1.5 30B that is 1.7 GB or 3.9 GB. It is used from the next time you switch to that
+model. It runs on your second graphics card when that has room, otherwise on the processor, which is slower.
+
 **Benchmark.** In the Models tab, tick the models, choose the length and press **Start benchmark**:
 
 - *Short* has 8 tasks, *Full* has 20: writing code, fixing bugs in a small game that was made for this test, adding a
@@ -308,7 +313,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
 | `loop.keep_work` | Carry unfinished but working code into the next try (see above). Default on. |
 | `loop.kill_guard` | Stop the coding agent from killing processes by name or wildcard, or by the ID of a program its task did not start (installs `hooks/PreToolUse.js` as Cline's PreToolUse hook; a hook of your own is left alone). Default on. |
-| `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`, `extra_models` (model files you already have, with their own settings: `[{"file": "D:\\models\\name.gguf", "name": "My model", "ctx": 65536, "args": ["-ngl", "999", "--jinja"]}]`; `args` replaces the automatic settings and is optional). |
+| `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`, `extra_models` (model files you already have, with their own settings: `[{"file": "D:\\models\\name.gguf", "name": "My model", "ctx": 65536, "args": ["-ngl", "999", "--jinja"]}]`; `args` replaces the automatic settings and is optional; `"llama_server_exe"` gives that model its own llama.cpp). |
 | `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |
 | `loop.rules_file` | A rules file given in full to every coding task, before the lessons. Default `rules/code-standards.md` (complete code, logic apart from drawing, contract first, edit don't rewrite, reproduce bugs first, keep real assets). Empty to leave it out. |
 | `loop.lessons_chars` | How much of `data/lessons/lessons.md` (standing rules first, then the lessons) goes into every coding task. Default 6000 characters; 0 leaves them out. |

@@ -9,7 +9,7 @@ Everything machine-specific is detected at run time or read from config.json -> 
     gpus                "largest" (default: the biggest card only) or "all"
     trusted_authors     Hugging Face accounts to list GGUF builds from
     main_port           port of the normal model server (default 8080)
-    extra_models        model files you already have elsewhere: [{"file", "name", "ctx", "args"}], see add_model
+    extra_models        model files you already have elsewhere: [{"file", "name", "ctx", "args", "llama_server_exe"}], see add_model
 
 Internet data is only read from huggingface.co (model list, file sizes + sha256, published eval results),
 and files are only downloaded from huggingface.co repos that were in that list. Text from the internet is
@@ -20,6 +20,7 @@ The host app passes hooks (see init) so this module never decides by itself to s
     stop_main()                  stop the running model server
     start_default()              start the user's normal model again (blocking until it answers)
     main_port()  -> int          the port the normal model answers on
+    has_default() -> bool        whether start_default can start anything (leave out when it always can)
 """
 import concurrent.futures as cf
 import hashlib
@@ -98,7 +99,7 @@ def init(cfg, hooks, data_dir=None):
     os.makedirs(DATA, exist_ok=True)
     for m in CFG.get("extra_models") or []:
         try:
-            ok, msg = add_model(m.get("file"), m.get("name"), m.get("ctx"), m.get("args"))
+            ok, msg = add_model(m.get("file"), m.get("name"), m.get("ctx"), m.get("args"), m.get("llama_server_exe"))
         except Exception as e:  # noqa: BLE001  a wrong line in config.json must not keep the dashboard from starting
             ok, msg = False, str(e)
         if not ok:
@@ -357,9 +358,14 @@ def _file_size(path):
     return (0, missing) if missing else (sum(os.path.getsize(x) for x in parts), [])
 
 
-def add_model(path, name=None, ctx=None, args=None):
+def engine_of(d):
+    """The llama-server for one model: its own one from config.json, or the usual one."""
+    return d["exe"] if d.get("exe") and os.path.isfile(d["exe"]) else llama_exe()
+
+
+def add_model(path, name=None, ctx=None, args=None, exe=None):
     """Puts a GGUF file that is already on this PC in the list of models to pick from. The file is never moved or
-    deleted. `args` (server settings) can only come from config.json, not from the page."""
+    deleted. `args` (server settings) and `exe` (its own llama-server) can only come from config.json, not from the page."""
     path = os.path.abspath(str(path or "").strip().strip('"'))
     if not path.lower().endswith(".gguf"):
         return False, "Give the full path of a .gguf file."
@@ -384,8 +390,12 @@ def add_model(path, name=None, ctx=None, args=None):
         new = {"name": label, "quant": quant, "path": path, "dir": os.path.dirname(path), "size": size, "own": True}
         if ctx or old.get("ctx"):
             new["ctx"] = max(2048, int(ctx or old["ctx"]))
+        if old.get("vision"):
+            new["vision"] = old["vision"]
         if args:
             new["args"] = [str(a) for a in args]
+        if exe and os.path.isfile(exe):
+            new["exe"] = exe
         if new != old:
             s["downloads"][mid] = new
             save_state(s)
@@ -437,7 +447,7 @@ def quant_groups(tree):
         base = os.path.basename(p).lower()
         if base.startswith(("mmproj", "imatrix")) or "mmproj" in base:
             continue
-        if re.search(r"(^|/)(mtp|dspark|draft|eagle|spec|assistant)[^/]*/", p, re.I):
+        if re.search(r"(^|/)(mtp|dspark|dflash|draft|eagle|spec|assistant)[^/]*/|(^|/)dflash[^/]*$", p, re.I):
             continue   # speculative-decoding heads, not a model you can run alone
         m = QUANT_RE.search(os.path.basename(p))
         q = m.group(1).upper().replace("UD-", "UD-") if m else re.sub(r"\.gguf$", "", os.path.basename(p))
@@ -926,15 +936,15 @@ def _sha256_file(path, h=None):
     return h
 
 
-def _download(repo, quant, plan):
-    e, qg = _lookup(repo, quant)
-    os.makedirs(plan["dest"], exist_ok=True)
-    done_bytes, total = 0, qg["size"]
+def _fetch(repo, files, dest, already=0):
+    """Downloads files of a Hugging Face repository into `dest`, resuming and checking each one. Returns their paths."""
+    os.makedirs(dest, exist_ok=True)
+    done_bytes, total = 0, sum(f["size"] for f in files)
     t0 = time.time()
     paths = []
-    for f in qg["files"]:
+    for f in files:
         name = os.path.basename(f["path"])
-        out = os.path.join(plan["dest"], name)
+        out = os.path.join(dest, name)
         paths.append(out)
         if os.path.isfile(out) and os.path.getsize(out) == f["size"]:
             log("%s is already here." % name)
@@ -968,7 +978,7 @@ def _download(repo, quant, plan):
                 h.update(chunk)
                 got += len(chunk)
                 el = max(time.time() - t0, 0.1)
-                JOB["progress"] = {"done": done_bytes + got, "total": total, "rate": (done_bytes + got - plan["already"]) / el, "file": name}
+                JOB["progress"] = {"done": done_bytes + got, "total": total, "rate": (done_bytes + got - already) / el, "file": name}
         if got != f["size"]:
             raise RuntimeError("%s is %d bytes, expected %d. Press Download again to resume." % (name, got, f["size"]))
         if f.get("sha256") and h.hexdigest() != f["sha256"]:
@@ -977,6 +987,13 @@ def _download(repo, quant, plan):
         os.replace(part, out)
         log("%s done, sha256 matches Hugging Face." % name if f.get("sha256") else "%s done." % name)
         done_bytes += f["size"]
+    return paths
+
+
+def _download(repo, quant, plan):
+    e, qg = _lookup(repo, quant)
+    total = qg["size"]
+    paths = _fetch(repo, qg["files"], plan["dest"], plan["already"])
     mid = safe_name("%s__%s" % (repo.replace("/", "__"), quant.replace("/", "_")))
     s = state()
     s["downloads"][mid] = {"repo": repo, "quant": quant, "dir": plan["dest"], "path": paths[0], "size": total,
@@ -985,6 +1002,147 @@ def _download(repo, quant, plan):
     save_state(s)
     log("Ready: %s %s. Next: Benchmark it." % (e["name"], quant))
     return {"id": mid}
+
+
+# ------------------------------------------------------------------ reading pictures (vision files)
+def _repo_of(d):
+    """The Hugging Face repository a model came from. For a file added by hand: the listed one that has the same file."""
+    if d.get("repo"):
+        return d["repo"]
+    base = os.path.basename(d["path"]).lower()
+    for e in (_load(CATALOG_FILE, None) or {"models": []})["models"]:
+        if any(os.path.basename(f["path"]).lower() == base for g in e["quants"].values() for f in g["files"]):
+            return e["repo"]
+    return None
+
+
+def pick_vision(tree):
+    """The vision files worth offering from a repository's file list: a small one and the one in full quality."""
+    fs = [{"path": f["path"], "size": f.get("size") or 0, "sha256": (f.get("lfs") or {}).get("oid")} for f in tree
+          if f.get("type") == "file" and "mmproj" in os.path.basename(f.get("path", "")).lower() and f["path"].lower().endswith(".gguf")]
+    if not fs:
+        return []
+    fs.sort(key=lambda f: f["size"])
+    def named(q):
+        return next((f for f in fs if re.search(r"[-_.]%s\.gguf$" % q, f["path"], re.I)), None)
+    best = named("BF16") or named("F16") or fs[-1]
+    out = [dict(best, label="Full quality")]
+    if fs[0]["size"] < 0.8 * best["size"]:
+        out.insert(0, dict(fs[0], label="Small"))
+    return out
+
+
+def _vision_type(repo, f, dest):
+    """The kind of vision file (its projector type, from the first part of the file), or None when that cannot be read."""
+    p = os.path.join(dest, os.path.basename(f["path"]))
+    try:
+        if os.path.isfile(p):
+            with open(p, "rb") as fh:
+                b = fh.read(65536)
+        else:
+            req = urllib.request.Request("%s/%s/resolve/main/%s" % (HF, repo, urllib.parse.quote(f["path"])),
+                                         headers={"User-Agent": UA, "Range": "bytes=0-65535"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                b = r.read(65536)
+    except Exception:  # noqa: BLE001
+        return None
+    m = re.search(rb"projector_type\x08\x00\x00\x00(.)\x00{7}", b, re.S)
+    return b[m.end():m.end() + m.group(1)[0]].decode("utf-8", "replace") if m else None
+
+
+def engine_knows(exe, kind):
+    """Whether this llama.cpp has the reader for that kind of vision file. None when it cannot be told:
+    compilers hide names shorter than 16 letters inside the code. Only a hint, so nothing is refused because of it."""
+    d = os.path.dirname(exe or "")
+    libs = [os.path.join(d, n) for n in _ls(d) if re.match(r"(lib)?mtmd.*\.(dll|so|dylib)", n, re.I)]
+    if len(kind or "") < 16 or not libs:
+        return None
+    for p in libs:
+        try:
+            with open(p, "rb") as fh:
+                if kind.encode() + b"\0" in fh.read():
+                    return True
+        except OSError:
+            return None
+    return False
+
+
+def vision_options(mid):
+    d = state()["downloads"].get(mid)
+    if not d:
+        return {"error": "That model is not in the list any more."}
+    repo = _repo_of(d)
+    if not repo:
+        return {"error": "This file is not in the list of free models, so its vision file cannot be looked up."}
+    try:
+        opts = pick_vision(hf_json("/api/models/%s/tree/main?recursive=true" % repo))
+    except Exception as e:  # noqa: BLE001
+        return {"error": "Hugging Face did not answer: %s" % e}
+    if not opts:
+        return {"error": "This model cannot read pictures: its maker published no vision file."}
+    for o in opts:
+        p = os.path.join(d["dir"], os.path.basename(o["path"]))
+        o["here"] = os.path.isfile(p) and os.path.getsize(p) == o["size"]
+        o["on"] = o["here"] and os.path.normcase((d.get("vision") or {}).get("path") or "") == os.path.normcase(p)
+    old = engine_knows(engine_of(d), _vision_type(repo, opts[0], d["dir"])) is False
+    return {"repo": repo, "options": opts, "dest": d["dir"], "too_old": old}
+
+
+def start_vision(mid, path):
+    """Downloads one of the offered vision files (or takes the one already there) and switches it on for the model."""
+    v = vision_options(mid)
+    if v.get("error"):
+        return False, v["error"]
+    o = next((x for x in v["options"] if x["path"] == path), None)
+    if not o:
+        return False, "That file is not one of the choices."
+    try:
+        free = shutil.disk_usage(v["dest"]).free
+    except OSError as e:
+        return False, "The model's folder cannot be read: %s" % e
+    if not o["here"] and free - o["size"] < 2 * 2**30:
+        return False, "Not enough disk space: %.1f GB needed, %.1f GB free (keeps 2 GB spare)." % (o["size"] / 2**30, free / 2**30)
+    return _start("add picture reading to " + label_of(state()["downloads"][mid]), _vision, mid, v["repo"], o, v["dest"])
+
+
+def _vision(mid, repo, o, dest):
+    part = os.path.join(dest, os.path.basename(o["path"]) + ".part")
+    path = _fetch(repo, [o], dest, os.path.getsize(part) if os.path.isfile(part) else 0)[0]
+    with _lock:
+        s = state()
+        d = s["downloads"][mid]
+        d["vision"] = {"path": path, "size": o["size"], "label": o["label"]}
+        save_state(s)
+        running = s.get("active") == mid
+    log("%s can read pictures now%s." % (label_of(d), ", from the next time you switch to it" if running else ""))
+    return {"id": mid}
+
+
+def vision_off(mid):
+    with _lock:
+        s = state()
+        d = s["downloads"].get(mid)
+        if not d or not d.pop("vision", None):
+            return False, "Picture reading is not on for that model."
+        save_state(s)
+    return True, "Picture reading is off for %s from its next start. The file stays on disk." % label_of(d)
+
+
+def vision_setup(exe, vision, cards):
+    """(server settings, graphics cards to show it) for a model with a vision file. The vision part goes to a second
+    card with room for it, so the biggest card stays free for the model; otherwise the processor does it (slower)."""
+    if not vision or not os.path.isfile(vision["path"]):
+        return [], None
+    a = ["--mmproj", vision["path"], "--image-max-tokens", "1024"]
+    g = sorted(gpus(), key=lambda x: -x["vram_total"])
+    cuda = any(re.match(r"(lib)?ggml-cuda", f, re.I) for f in _ls(os.path.dirname(exe or "")))
+    if cuda and (cards or CFG.get("gpus", "largest")) == "all":
+        return a, None
+    if cuda and len(g) > 1:
+        second = max(g[1:], key=lambda x: x["vram_total"] - x["vram_used"])
+        if second["vram_total"] - second["vram_used"] > vision["size"] + 1.5 * 2**30:
+            return a + ["-dev", "CUDA0", "--mmproj-device", "CUDA1"], [g[0]["uuid"], second["uuid"]]
+    return a + ["--no-mmproj-offload"], None
 
 
 def delete_download(mid):
@@ -1174,19 +1332,23 @@ def server_args(path, port, ctx, cpu=False, extra=None):
     return a + ["-fa", "on", "--fit", "on", "-fitt", "1024"]
 
 
-def _launch(exe, path, port, ctx, logname, console=False, extra=None, cards=None):
-    args = [exe] + server_args(path, port, ctx, extra=extra)
+def _launch(exe, path, port, ctx, logname, console=False, extra=None, cards=None, vision=None):
+    more, show = vision_setup(exe, vision, cards)
+    args = [exe] + server_args(path, port, ctx, extra=extra) + more
+    env = _gpu_env(cards)
+    if show:
+        env["CUDA_VISIBLE_DEVICES"] = ",".join(show)
     logf = os.path.join(DATA, logname)
     if console:
         bat = os.path.join(DATA, "run-model.bat")
         with open(bat, "w", encoding="utf-8", newline="") as fh:
             fh.write("@echo off\r\nchcp 65001 >nul\r\ntitle Model Lab: %s\r\n" % os.path.basename(path))
-            if "CUDA_VISIBLE_DEVICES" in _gpu_env():
-                fh.write("set CUDA_VISIBLE_DEVICES=%s\r\n" % _gpu_env()["CUDA_VISIBLE_DEVICES"])
+            if "CUDA_VISIBLE_DEVICES" in env:
+                fh.write("set CUDA_VISIBLE_DEVICES=%s\r\n" % env["CUDA_VISIBLE_DEVICES"])
             fh.write(subprocess.list2cmdline(args).replace("%", "%%") + "\r\n")
         return subprocess.Popen(["cmd", "/c", bat], creationflags=NEW_CONSOLE)
     fh = open(logf, "w", encoding="utf-8", errors="replace")
-    return subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=_gpu_env(cards), creationflags=NO_WINDOW)
+    return subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=env, creationflags=NO_WINDOW)
 
 
 def _wait_health(port, secs, proc=None):
@@ -1212,6 +1374,8 @@ def start_bench(mid, cpu_only=False):
         return False, "Download the model first."
     if HOOKS.get("loop_running") and HOOKS["loop_running"]():
         return False, "The work loop is running. Use 'Stop after this task' first: the benchmark needs the graphics card for a few minutes."
+    if not cpu_only and _no_way_back():
+        return False, _no_way_back()
     return _start("benchmark " + label_of(d), _bench, mid, cpu_only)
 
 
@@ -1238,7 +1402,7 @@ def _bench(mid, cpu_only):
     s = state()
     d = s["downloads"][mid]
     lp = llama_proc()
-    exe = llama_exe(lp)
+    exe = d["exe"] if d.get("exe") and os.path.isfile(d["exe"]) else llama_exe(lp)
     if not exe:
         raise RuntimeError("No llama-server found. Set modellab.llama_server_exe in config.json.")
     out = {"candidate": None, "baseline": None}
@@ -1321,8 +1485,10 @@ def start_full(ids, full, repeat, limit_min, cards):
     n = fullbench.node()
     if n.get("error"):
         return False, n["error"]
-    if any(i != "default" for i in ids) and not llama_exe():
+    if any(i != "default" for i in ids) and not all(engine_of(state()["downloads"].get(i) or {}) for i in ids if i != "default"):
         return False, "No llama-server found. Set modellab.llama_server_exe in config.json."
+    if any(i != "default" for i in ids) and _no_way_back():
+        return False, _no_way_back()
     try:
         repeat, limit_min = int(repeat or 1), int(limit_min or 8)
     except (TypeError, ValueError):
@@ -1405,7 +1571,7 @@ def _full(ids, full, repeat, limit_min, cards):
                     for ctx in sizes:
                         log("Starting %s with a context of %d..." % (label_of(d), ctx))
                         t0, v0 = time.time(), _vram_used()
-                        proc = _launch(llama_exe(), d["path"], port, ctx, "bench-server.log", extra=d.get("args"), cards=cards)
+                        proc = _launch(engine_of(d), d["path"], port, ctx, "bench-server.log", extra=d.get("args"), cards=cards)
                         if _wait_health(port, 900, proc):
                             break
                         _end(proc)
@@ -1469,6 +1635,14 @@ def _end(proc):
 
 
 # ------------------------------------------------------------------ switch / fallback
+def _no_way_back():
+    """A reason not to stop the running model: nothing here knows how to start it again (no mode button yet)."""
+    if _port_open(main_port()) and HOOKS.get("has_default") and not HOOKS["has_default"]():
+        return ("Qwen Live does not know how to start your current model again, so it will not stop it. Make a mode button on the Setup tab "
+                "first, or stop that model yourself and try again.")
+    return None
+
+
 def _stop_main():
     HOOKS["stop_main"]()
     for _ in range(30):
@@ -1485,23 +1659,33 @@ def start_use(mid, ctx=None):
         return False, "That model is not in the list any more."
     if not os.path.isfile(d["path"]):
         return False, "The model file is gone: %s" % d["path"]
-    if not llama_exe():
+    if not engine_of(d):
         return False, "No llama-server found. Set modellab.llama_server_exe in config.json."
     if HOOKS.get("loop_running") and HOOKS["loop_running"]():
         return False, "The work loop is running. Use 'Stop after this task' first, then switch."
+    if _no_way_back():
+        return False, _no_way_back()
     return _start("switch to " + label_of(d), _use, mid, max(2048, int(ctx or d.get("ctx") or 32768)))
 
 
 def _use(mid, ctx):
     s = state()
     d = s["downloads"][mid]
-    exe = llama_exe()
+    exe = engine_of(d)
     port = main_port()
     log("Stopping the current model...")
     _stop_main()
     log("Starting %s on port %d with %d context. Big models take a minute or two..." % (label_of(d), port, ctx))
-    proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"))
-    if not _wait_health(port, 900, proc):
+    proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"), vision=d.get("vision"))
+    ok = _wait_health(port, 900, proc)
+    if not ok and d.get("vision") and not JOB["cancel"]:
+        log("It did not start with its vision file. Trying without picture reading...")
+        _stop_main()
+        proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"))
+        ok = _wait_health(port, 900, proc)
+        if ok:
+            log("It runs, but cannot read pictures. A newer llama.cpp or the small vision file may help.")
+    if not ok:
         log("It did not start. Bringing the default model back...")
         try:
             _stop_main()
@@ -1778,6 +1962,8 @@ def handle_get(path, q):
         return installed()
     if path == "/api/models/reports":
         return user_reports(q.get("repo", ""), q.get("refresh") == "1")
+    if path == "/api/models/vision":
+        return vision_options(q.get("id", ""))
     if path == "/api/models/plan":
         return download_plan(q.get("repo", ""), q.get("quant", "")) or {"error": "not in the list"}
     return None
@@ -1810,6 +1996,12 @@ def handle_post(path, body):
         return {"ok": ok, "msg": msg}
     if a == "add":
         ok, msg = add_model(body.get("file"), body.get("name"), body.get("ctx"))
+        return {"ok": ok, "msg": msg}
+    if a == "vision":
+        ok, msg = start_vision(body.get("id", ""), body.get("path"))
+        return {"ok": ok, "msg": msg}
+    if a == "vision_off":
+        ok, msg = vision_off(body.get("id", ""))
         return {"ok": ok, "msg": msg}
     if a == "forget":
         ok, msg = forget_model(body.get("id", ""))

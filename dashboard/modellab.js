@@ -188,6 +188,16 @@
     return `<b>${r.passed}/${r.total}</b> items · write ${r.gen_tok_s} tok/s · read ${Math.round(r.prompt_tok_s)} tok/s <span class="sub">(${ago(r.when)})</span>`;
   }
 
+  const vis = m => m.lab_id && V.downloads[m.lab_id] && V.downloads[m.lab_id].vision;
+  // small and full-quality vision files of one model, with their sizes
+  function visBox(id) {
+    const o = OPEN['v:' + id]; if (!o) return '';
+    if (o === 1) return '<div class="rep sub">Looking up the vision files on Hugging Face...</div>';
+    if (o.error) return `<div class="rep">${H(o.error)}</div>`;
+    return `<div class="rep"><b>Let this model read pictures</b><div class="sub">A second file next to the model. It runs on your second graphics card when there is room, otherwise on the processor, which is slower. The small one needs less memory; full quality keeps the maker's original precision.</div>${o.too_old ? '<div class="sub"><b>Your llama.cpp looks too old for this vision file.</b> Update llama.cpp first; until then the model runs without reading pictures.</div>' : ''}
+      <div class="btns" style="margin-top:6px">${o.options.map(x => x.on ? `<span class="chip mine">${H(x.label)} · ${GB(x.size)} · on</span>` : `<button data-a="vis" data-id="${H(id)}" data-path="${H(x.path)}">${x.here ? 'Use' : 'Download'}: ${H(x.label)}, ${GB(x.size)}</button>`).join('')}
+      ${o.options.some(x => x.on) ? `<button data-a="visoff" data-id="${H(id)}">Turn picture reading off</button>` : ''}</div></div>`;
+  }
   function renderInstalled() {
     const el = sec.querySelector('#mlInst'), I = V.installed; if (!el) return;
     const rows = (I.models || []).filter(m => !m.only_projector);
@@ -196,17 +206,19 @@
     el.innerHTML = `<div style="overflow-x:auto"><table><tr><th>Model</th><th>On disk</th><th class="hideS">Deleting frees</th><th>Benchmark here</th><th></th></tr>` + rows.map(m => {
       const tags = (m.running ? '<span class="chip mine">running</span>' : '') + (m.protected ? '<span class="chip s">default / fallback</span>' : '') +
                    (m.lab_id && V.active === m.lab_id ? '<span class="chip mine">picked in Models</span>' : '') + (m.partial ? '<span class="chip">unfinished download</span>' : '') +
-                   (m.own ? '<span class="chip" title="' + H(m.file) + '">your own file</span>' : '') + (m.missing ? '<span class="chip">file not found</span>' : '');
+                   (m.own ? '<span class="chip" title="' + H(m.file) + '">your own file</span>' : '') + (m.missing ? '<span class="chip">file not found</span>' : '') +
+                   (vis(m) ? '<span class="chip mine" title="' + H(vis(m).label + ' vision file, ' + GB(vis(m).size)) + '">reads pictures</span>' : '');
       const acts = [];
       if (m.lab_id && !m.partial && !m.missing) {
         acts.push(`<button data-a="bench" data-id="${H(m.lab_id)}">Quick test</button>`);
         if (!m.running) acts.push(`<button class="primary" data-a="use" data-id="${H(m.lab_id)}">Use this</button>`);
+        acts.push(`<button data-a="visopen" data-id="${H(m.lab_id)}">Picture reading</button>`);
       }
       if (!m.lab_id && m.file && !m.partial && !m.protected && !m.running) acts.push(`<button data-a="pick" data-file="${H(m.file)}" title="Put this model in the list you can switch between">Add to my picks</button>`);
       if (m.running && !m.lab_id) acts.push(`<button data-a="benchcur">Quick test</button>`);
       if (m.own && !m.running) acts.push(`<button data-a="forget" data-id="${H(m.lab_id)}" title="The file stays on disk">Take off the list</button>`);
       else if (!m.running) acts.push(`<button data-a="uninstall" data-dir="${H(m.dir)}">Uninstall</button>`);
-      return `<tr><td><div class="nm">${H(m.name)}</div>${tags}<div class="sub">${m.files.length} file${m.files.length > 1 ? 's' : ''}</div></td><td>${GB(m.size)}</td>
+      return `<tr><td><div class="nm">${H(m.name)}</div>${tags}<div class="sub">${m.files.length} file${m.files.length > 1 ? 's' : ''}</div>${visBox(m.lab_id)}</td><td>${GB(m.size)}</td>
         <td class="hideS">${GB(m.frees)}${m.shared ? `<div class="sub">${GB(m.shared)} is shared with another model folder</div>` : ''}</td><td>${benchCell(m.bench)}</td>
         <td><div class="btns">${acts.join('')}</div></td></tr>`;
     }).join('') + '</table></div>' +
@@ -401,6 +413,18 @@
       const file = a === 'pick' ? d.file : prompt('Full path of the .gguf model file on this PC.\n\nFor a model in several pieces, give the first one (00001-of-...). The file stays where it is.', '');
       if (!file) return;
       const r = await api({action: 'add', file}); say(r.msg, 8000); if (r.ok) load();
+      return;
+    }
+    if (a === 'visopen') {
+      const k = 'v:' + d.id; if (OPEN[k]) { OPEN[k] = 0; return renderInstalled(); }
+      OPEN[k] = 1; renderInstalled();
+      OPEN[k] = await getj('/api/models/vision?id=' + encodeURIComponent(d.id)).catch(() => ({error: 'Could not reach the server.'})); renderInstalled();
+      return;
+    }
+    if (a === 'vis' || a === 'visoff') {
+      const r = await api(a === 'vis' ? {action: 'vision', id: d.id, path: d.path} : {action: 'vision_off', id: d.id});
+      OPEN['v:' + d.id] = 0; say(r.ok && a === 'vis' ? 'Adding picture reading. Progress is at the top of this tab.' : r.msg, 8000);
+      if (r.ok && a === 'vis') { began(); renderJob(); renderInstalled(); } else load();
       return;
     }
     if (a === 'forget') {
