@@ -4,7 +4,7 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
-## [Unreleased]
+## [1.16.0] - 2026-12-23
 
 Learning
 - Every model now has its own lessons, rules, planner rules and daily self-review, learned only from its own tries. Lessons
