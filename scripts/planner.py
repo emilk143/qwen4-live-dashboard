@@ -342,6 +342,31 @@ def history_risk(item):
     return risk, len(top), "%d of %d look-alike items failed their first try (kinds: %s)" % (fails, len(top), "/".join(f["kinds"]))
 
 
+_ALWAYS = {}
+
+
+def always_thinks(url):
+    """True for a model that cannot switch its thinking off, only turn it down (its chat template reads
+    reasoning_effort but not enable_thinking). Asked once per run from llama.cpp's /props; other servers: False."""
+    base = url.split("/v1/")[0].rstrip("/")
+    if base not in _ALWAYS:
+        try:
+            with urllib.request.urlopen(base + "/props", timeout=5) as r:
+                t = json.loads(r.read().decode("utf-8")).get("chat_template") or ""
+            _ALWAYS[base] = "reasoning_effort" in t and "enable_thinking" not in t
+        except Exception:  # noqa: BLE001
+            _ALWAYS[base] = False
+    return _ALWAYS[base]
+
+
+def short_thinking(body, url):
+    """Quick answers: such a model gets its lowest effort and room to think first. Others are left as they are."""
+    if always_thinks(url):
+        body["chat_template_kwargs"] = {"reasoning_effort": "low"}
+        body["max_tokens"] = body.get("max_tokens", 900) + 2000
+    return body
+
+
 def ask(url, msgs, model="", max_tokens=900):
     b = {"messages": msgs, "max_tokens": max_tokens, "temperature": 0.2, "top_p": 0.8, "stream": False,
          "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False}}
@@ -350,7 +375,7 @@ def ask(url, msgs, model="", max_tokens=900):
     headers = {"Content-Type": "application/json"}
     if os.environ.get("QWEN_API_KEY"):
         headers["Authorization"] = "Bearer " + os.environ["QWEN_API_KEY"]
-    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=json.dumps(b).encode("utf-8"), headers=headers)
+    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=json.dumps(short_thinking(b, url)).encode("utf-8"), headers=headers)
     with urllib.request.urlopen(req, timeout=600) as r:
         d = json.loads(r.read().decode("utf-8"))
     out = (d.get("choices") or [{}])[0].get("message", {}).get("content") or ""

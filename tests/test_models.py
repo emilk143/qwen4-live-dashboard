@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -184,6 +185,31 @@ try:
     open(exe, "w").close()
     check("a model can have its own engine", ml.engine_of({"exe": exe}) == exe and ml.engine_of({"exe": "gone.exe"}) == ml.llama_exe())
     check("turning it off keeps the file", ml.vision_off(mid)[0] and not ml.state()["downloads"][mid].get("vision") and os.path.isfile(v["path"]))
+
+    # ---- quick answers from models that cannot switch thinking off
+    import thinking
+    tmpl = {"t": "{{ reasoning_effort }}"}
+
+    class Props(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            b = json.dumps({"chat_template": tmpl["t"]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+    ps = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Props)
+    threading.Thread(target=ps.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % ps.server_port
+    usual = {"max_tokens": 300, "chat_template_kwargs": {"enable_thinking": False}}
+    q = thinking.quick(dict(usual), base + "/v1/chat/completions")
+    check("a model that always thinks gets low effort and room", q == {"max_tokens": 2300, "chat_template_kwargs": {"reasoning_effort": "low"}}, q)
+    thinking._seen.clear()
+    tmpl["t"] = "{{ reasoning_effort }} {{ enable_thinking }}"
+    check("other models keep their request", thinking.quick(dict(usual), base) == usual and thinking.quick(dict(usual), "http://127.0.0.1:%d" % free_port()) == usual)
+    ps.shutdown()
 
     # ---- the full benchmark over two picked models, with a pretend model that solves everything
     import fullbench as fb

@@ -8,6 +8,7 @@ import time
 import urllib.request
 
 import settings
+import thinking
 
 _st = {"t": 0, "v": None, "prev": None, "models": None, "models_t": 0}
 
@@ -154,6 +155,7 @@ def chat_body(msgs, max_tokens, temperature, stream):
     if settings.CFG["server"].get("disable_thinking_for_chat", True):
         # Qwen chat templates read this (llama.cpp, vLLM, SGLang). Other servers ignore it.
         b["chat_template_kwargs"] = {"enable_thinking": False}
+        b = thinking.quick(b, settings.server_url())
     return json.dumps(b).encode("utf-8")
 
 
