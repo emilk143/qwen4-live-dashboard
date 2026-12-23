@@ -19,6 +19,8 @@ Switching models
   1.5 30B. It goes on a second graphics card when that has room, otherwise on the processor.
 - Fixed: models that cannot switch thinking off (such as Muse Glimmer 1.5) could give no answer in chat, planning and
   goal ideas. They now think briefly and get room for it.
+- For your own model files: spread one over several cards, and say how much free memory it needs. A switch that cannot fit is
+  refused with the reason, for example when ComfyUI holds the memory.
 - A running model that Qwen Live could not start again (no mode button yet) is never stopped.
 - Add a model file that is already on your PC, from the Models tab or with `modellab.extra_models` in config.json.
 - Fixed: when the running model was not served by llama.cpp's llama-server, it was not stopped before another one started,

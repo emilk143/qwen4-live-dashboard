@@ -90,7 +90,7 @@ try:
     ml.llama_proc = lambda: None         # never look at real servers on this PC
     launched = []
 
-    def launch(exe, path, p, ctx, logname, console=False, extra=None, vision=None):
+    def launch(exe, path, p, ctx, logname, console=False, extra=None, vision=None, spread=False):
         launched.append(ml.server_args(path, p, ctx, extra=extra))
         if "broken" in path or vision and "noeyes" in vision["path"]:
             return subprocess.Popen([sys.executable, "-c", "raise SystemExit(1)"])
@@ -165,6 +165,26 @@ try:
     check("a free second card reads pictures, the biggest runs the model", show == ["big", "small"] and a[-4:] == ["-dev", "CUDA0", "--mmproj-device", "CUDA1"], (a, show))
     ml.gpus = lambda: [card("small", 12, 11), card("big", 16, 0)]
     check("a full second card is left alone", ml.vision_setup(exe, v, None) == (["--mmproj", v["path"], "--image-max-tokens", "1024", "--no-mmproj-offload"], None))
+    a, show = ml.vision_setup(exe, v, None, True)
+    check("a model spread over the cards keeps its own placing", a[-2:] == ["--mmproj-device", "CUDA1"] and "-dev" not in a, a)
+    big = {"name": "Big", "quant": "Q4", "needs_gb": [14, 7]}
+    named = lambda n, tot, used: dict(card(n, tot, used), name=n)
+    ml.gpus = lambda: [named("RTX B", 16, 0.2), named("RTX A", 16.1, 1)]
+    ml._comfy_holds = lambda: {}
+    check("it fits when both cards are free, and other models are not checked", ml.no_room(big, False) is None and ml.no_room({}, False) is None)
+    ml.gpus = lambda: [named("RTX B", 16, 11), named("RTX A", 16.1, 1)]
+    check("a full card is named", "RTX B" in (ml.no_room(big, False) or "") and "ComfyUI" not in ml.no_room(big, False), ml.no_room(big, False))
+    check("while a model runs, its own memory does not count", ml.no_room(big, True) is None)
+    ml._comfy_holds = lambda: {"cuda:0 NVIDIA GeForce RTX B : x": 11 * 2**30}
+    check("ComfyUI is named when it holds the memory", "ComfyUI" in (ml.no_room(big, True) or ""), ml.no_room(big, True))
+    st = ml.state()
+    st["downloads"][mid]["needs_gb"] = [14, 7]
+    ml.save_state(st)
+    r = ml.start_use(mid)
+    check("switching is refused before the running model is stopped", not r[0] and "ComfyUI" in r[1] and ml.serving()["name"] == "usual-model", r)
+    st["downloads"][mid].pop("needs_gb")
+    ml.save_state(st)
+    ml._comfy_holds = lambda: {}
     check("no vision file means no extra settings", ml.vision_setup(exe, None, None) == ([], None))
     lib = os.path.join(os.path.dirname(exe), "mtmd.dll")
     open(lib, "wb").write(b"..some-long-vision-type-1\0..")
@@ -219,7 +239,7 @@ try:
     ml.CFG["bench_port"] = free_port()
     bench = {}
 
-    def launch2(exe, path, p, ctx, logname, console=False, extra=None, cards=None, vision=None):
+    def launch2(exe, path, p, ctx, logname, console=False, extra=None, cards=None, vision=None, spread=False):
         launched.append((path, p, ctx, cards))
         if p == port:
             return serve(os.path.basename(path))

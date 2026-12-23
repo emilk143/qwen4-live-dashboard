@@ -9,7 +9,7 @@ Everything machine-specific is detected at run time or read from config.json -> 
     gpus                "largest" (default: the biggest card only) or "all"
     trusted_authors     Hugging Face accounts to list GGUF builds from
     main_port           port of the normal model server (default 8080)
-    extra_models        model files you already have elsewhere: [{"file", "name", "ctx", "args", "llama_server_exe"}], see add_model
+    extra_models        model files you already have elsewhere: [{"file", "name", "ctx", "args", "llama_server_exe", "gpus", "needs_gb"}], see add_model
 
 Internet data is only read from huggingface.co (model list, file sizes + sha256, published eval results),
 and files are only downloaded from huggingface.co repos that were in that list. Text from the internet is
@@ -99,7 +99,7 @@ def init(cfg, hooks, data_dir=None):
     os.makedirs(DATA, exist_ok=True)
     for m in CFG.get("extra_models") or []:
         try:
-            ok, msg = add_model(m.get("file"), m.get("name"), m.get("ctx"), m.get("args"), m.get("llama_server_exe"))
+            ok, msg = add_model(m.get("file"), m.get("name"), m.get("ctx"), m.get("args"), m.get("llama_server_exe"), m.get("gpus"), m.get("needs_gb"))
         except Exception as e:  # noqa: BLE001  a wrong line in config.json must not keep the dashboard from starting
             ok, msg = False, str(e)
         if not ok:
@@ -363,9 +363,10 @@ def engine_of(d):
     return d["exe"] if d.get("exe") and os.path.isfile(d["exe"]) else llama_exe()
 
 
-def add_model(path, name=None, ctx=None, args=None, exe=None):
+def add_model(path, name=None, ctx=None, args=None, exe=None, gpus=None, needs_gb=None):
     """Puts a GGUF file that is already on this PC in the list of models to pick from. The file is never moved or
-    deleted. `args` (server settings) and `exe` (its own llama-server) can only come from config.json, not from the page."""
+    deleted. `args` (server settings) and `exe` (its own llama-server), `gpus` ("all" shows it every card, the biggest first)
+    and `needs_gb` (free memory it needs per card, in that order) can only come from config.json, not from the page."""
     path = os.path.abspath(str(path or "").strip().strip('"'))
     if not path.lower().endswith(".gguf"):
         return False, "Give the full path of a .gguf file."
@@ -396,6 +397,10 @@ def add_model(path, name=None, ctx=None, args=None, exe=None):
             new["args"] = [str(a) for a in args]
         if exe and os.path.isfile(exe):
             new["exe"] = exe
+        if gpus == "all":
+            new["gpus"] = "all"
+        if needs_gb:
+            new["needs_gb"] = [float(x) for x in needs_gb]
         if new != old:
             s["downloads"][mid] = new
             save_state(s)
@@ -1128,13 +1133,46 @@ def vision_off(mid):
     return True, "Picture reading is off for %s from its next start. The file stays on disk." % label_of(d)
 
 
-def vision_setup(exe, vision, cards):
+def _by_size():
+    return sorted(gpus(), key=lambda x: -x["vram_total"])
+
+
+def _comfy_holds():
+    """{card name: bytes} that ComfyUI's image models take right now, as ComfyUI tells it. Empty when it is not open."""
+    try:
+        r = _http(str(CFG.get("comfy_url") or "http://127.0.0.1:8188").rstrip("/") + "/system_stats", timeout=3)
+        return {str(d.get("name")): max(0, int(d.get("torch_vram_total") or 0)) for d in r.get("devices") or []}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def no_room(d, model_running):
+    """Why a model that said what it needs (needs_gb) does not fit right now, or None. While another model still runs
+    only ComfyUI's share is known; the rest is checked again when that model has stopped."""
+    needs = d.get("needs_gb")
+    if not needs:
+        return None
+    comfy = _comfy_holds()
+    for g, need in zip(_by_size(), needs):
+        held = next((b for n, b in comfy.items() if g["name"].lower() + " " in (n + " ").lower()), 0)
+        free = g["vram_total"] - (held if model_running else g["vram_used"])
+        if free < need * 2**30:
+            why = "%s needs %.0f GB free on the %s, and only %.1f GB is." % (label_of(d), need, g["name"], free / 2**30)
+            if held > 2**29 or comfy and not model_running:
+                return why + " ComfyUI is open: free its memory or close it, then try again."
+            return why + " Close the program that uses it, then try again."
+    return None
+
+
+def vision_setup(exe, vision, cards, spread=False):
     """(server settings, graphics cards to show it) for a model with a vision file. The vision part goes to a second
     card with room for it, so the biggest card stays free for the model; otherwise the processor does it (slower)."""
     if not vision or not os.path.isfile(vision["path"]):
         return [], None
     a = ["--mmproj", vision["path"], "--image-max-tokens", "1024"]
-    g = sorted(gpus(), key=lambda x: -x["vram_total"])
+    g = _by_size()
+    if spread:      # the model's own settings place it over the cards; pictures go to the last one
+        return a + (["--mmproj-device", "CUDA%d" % (len(g) - 1)] if len(g) > 1 else []), None
     cuda = any(re.match(r"(lib)?ggml-cuda", f, re.I) for f in _ls(os.path.dirname(exe or "")))
     if cuda and (cards or CFG.get("gpus", "largest")) == "all":
         return a, None
@@ -1332,10 +1370,12 @@ def server_args(path, port, ctx, cpu=False, extra=None):
     return a + ["-fa", "on", "--fit", "on", "-fitt", "1024"]
 
 
-def _launch(exe, path, port, ctx, logname, console=False, extra=None, cards=None, vision=None):
-    more, show = vision_setup(exe, vision, cards)
+def _launch(exe, path, port, ctx, logname, console=False, extra=None, cards=None, vision=None, spread=False):
+    more, show = vision_setup(exe, vision, cards, spread)
     args = [exe] + server_args(path, port, ctx, extra=extra) + more
     env = _gpu_env(cards)
+    if spread:
+        show = [x["uuid"] for x in _by_size()]
     if show:
         env["CUDA_VISIBLE_DEVICES"] = ",".join(show)
     logf = os.path.join(DATA, logname)
@@ -1432,7 +1472,7 @@ def _bench(mid, cpu_only):
             proc = subprocess.Popen(args, stdout=open(os.path.join(DATA, "bench-server.log"), "w"), stderr=subprocess.STDOUT,
                                     env=env, creationflags=NO_WINDOW | 0x4000)   # below-normal priority
         else:
-            proc = _launch(exe, d["path"], port, 16384, "bench-server.log", extra=d.get("args"))
+            proc = _launch(exe, d["path"], port, 16384, "bench-server.log", extra=d.get("args"), spread=d.get("gpus") == "all")
         t0 = time.time()
         if not _wait_health(port, 900, proc):
             tail = ""
@@ -1561,6 +1601,8 @@ def _full(ids, full, repeat, limit_min, cards):
                     continue
                 free_main()
                 d = state()["downloads"][mid]
+                if no_room(d, False):
+                    raise RuntimeError(no_room(d, False))
                 port = int(CFG.get("bench_port", 8091))
                 if _port_open(port):
                     raise RuntimeError("port %d is in use by another program. Set modellab.bench_port in config.json" % port)
@@ -1571,7 +1613,7 @@ def _full(ids, full, repeat, limit_min, cards):
                     for ctx in sizes:
                         log("Starting %s with a context of %d..." % (label_of(d), ctx))
                         t0, v0 = time.time(), _vram_used()
-                        proc = _launch(engine_of(d), d["path"], port, ctx, "bench-server.log", extra=d.get("args"), cards=cards)
+                        proc = _launch(engine_of(d), d["path"], port, ctx, "bench-server.log", extra=d.get("args"), cards=cards, spread=d.get("gpus") == "all")
                         if _wait_health(port, 900, proc):
                             break
                         _end(proc)
@@ -1665,6 +1707,9 @@ def start_use(mid, ctx=None):
         return False, "The work loop is running. Use 'Stop after this task' first, then switch."
     if _no_way_back():
         return False, _no_way_back()
+    full = no_room(d, _port_open(main_port()))
+    if full:
+        return False, full
     return _start("switch to " + label_of(d), _use, mid, max(2048, int(ctx or d.get("ctx") or 32768)))
 
 
@@ -1675,13 +1720,21 @@ def _use(mid, ctx):
     port = main_port()
     log("Stopping the current model...")
     _stop_main()
+    full = no_room(d, False)
+    if full:
+        time.sleep(3)       # graphics memory comes back a moment after a program ends
+        full = no_room(d, False)
+    if full:
+        log(full + " Bringing the default model back...")
+        HOOKS["start_default"]()
+        raise RuntimeError(full)
     log("Starting %s on port %d with %d context. Big models take a minute or two..." % (label_of(d), port, ctx))
-    proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"), vision=d.get("vision"))
+    proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"), vision=d.get("vision"), spread=d.get("gpus") == "all")
     ok = _wait_health(port, 900, proc)
     if not ok and d.get("vision") and not JOB["cancel"]:
         log("It did not start with its vision file. Trying without picture reading...")
         _stop_main()
-        proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"))
+        proc = _launch(exe, d["path"], port, ctx, "main-server.log", console=True, extra=d.get("args"), spread=d.get("gpus") == "all")
         ok = _wait_health(port, 900, proc)
         if ok:
             log("It runs, but cannot read pictures. A newer llama.cpp or the small vision file may help.")

@@ -406,7 +406,7 @@
       const m = V.downloads[d.id];
       const ctx = m.ctx || prompt(`Switch to ${labelOf(m)}?\n\nThe current model stops and this one answers on the same address, so the loop and chat use it. "Back to default" on Control or here switches back in one click.\n\nContext size (tokens):`, '32768');
       if (!ctx || (m.ctx && !confirm(`Switch to ${labelOf(m)}?\n\nThe current model stops and this one takes its place. Starting takes a minute or two.\n\n"Back to default" switches back.`))) return;
-      const r = await api({action: 'use', id: d.id, ctx: parseInt(ctx, 10) || 16384}); say(r.ok ? `Starting ${labelOf(m)}. This takes a minute or two.` : r.msg, 8000); if (r.ok) began();
+      const r = await api({action: 'use', id: d.id, ctx: parseInt(ctx, 10) || 16384}); say(r.ok ? `Starting ${labelOf(m)}. This takes a minute or two.` : r.msg, r.ok ? 8000 : 15000); if (r.ok) began();
       return;
     }
     if (a === 'add' || a === 'pick') {
