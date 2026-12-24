@@ -4,6 +4,14 @@ All notable changes to Qwen Live are listed here. Versions follow [Semantic Vers
 MAJOR for changes that need you to change your setup, MINOR for new features, PATCH for fixes.
 Update with `update.ps1` (or the Update button on the Control tab).
 
+## [1.17.0] - 2026-12-24
+
+TODO loop
+- Scope guard, for every model: a try that wanders far outside its item is stopped, for example when it changes three or
+  more code files the item does not name. The stray files go back to how they were (with a patch in `data/rejected`), work
+  in the item's own files stays, and the next try is told to stay in scope. Small edits in one or two other files are fine.
+- On by default. Switch it off on the Learning tab, or with `loop.scope_guard` in config.json. Needs git and Python.
+
 ## [1.16.0] - 2026-12-23
 
 Learning

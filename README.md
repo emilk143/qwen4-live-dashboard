@@ -191,7 +191,15 @@ A try that ends without ticking its item keeps its code for the next try when yo
 Put `(no split)` in an item to keep the loop from splitting it into smaller items.
 
 A try is also stopped if the same action repeats several times in a row, or if it tries to kill processes by name
-(kill guard, `loop.kill_guard`). **Stop after this task** stops the loop
+(kill guard, `loop.kill_guard`).
+
+A try that wanders far outside its item is stopped too (scope guard, `loop.scope_guard`, with a switch on the Learning tab):
+when it changes three or more code files the item does not name with over 60 lines together, five such files, over 150 lines
+of other code for an item that only names a test, or over 600 lines of existing code without being asked to move, extend or
+rewrite. Stray files go back to how they were when the try began, with a patch in `data/rejected`. Name the files in your
+items, or in a note under them, to allow them. Items that name no file, or ask to make a test pass, get much more room.
+
+**Stop after this task** stops the loop
 between items, so nothing is cut off halfway. **Redirect** (Talk tab) gives the model a note for its next try.
 
 The loop uses its own Cline settings folder (`data/cline-data`) pointed at your server, so your normal Cline setup in
@@ -301,6 +309,7 @@ Everything is in **`config.json`** (created from `config.example.json` on first 
 | `loop.check_command` | Command that must pass before an item counts. `{project}` and `{root}` are filled in. Example for Python: `powershell -NoProfile -ExecutionPolicy Bypass -File "{root}\\scripts\\check-python.ps1" -Project "{project}"`. For Node: `npm test`. |
 | `loop.round_timeout_s`, `loop.max_attempts`, `loop.max_split_depth`, `loop.max_skips`, `loop.plan`, `loop.direct_plan`, `loop.learn`, `loop.use_git` | Loop limits and steps (how deep a failing item may be split, how many set-aside items stop a run, and whether plans come from one direct request with the code gathered for it, `scripts/planner.py`). |
 | `loop.keep_work` | Carry unfinished but working code into the next try (see above). Default on. |
+| `loop.scope_guard` | Stop a try that wanders far outside its item (see above). Needs git and Python. Default on. |
 | `loop.kill_guard` | Stop the coding agent from killing processes by name or wildcard, or by the ID of a program its task did not start (installs `hooks/PreToolUse.js` as Cline's PreToolUse hook; a hook of your own is left alone). Default on. |
 | `modellab` | Models tab settings, all optional: `models_dir` (where downloads go; default next to the running model), `llama_server_exe`, `bench_port` (8091), `gpus` (`"largest"` or `"all"`), `protected` (model folders that need an extra confirmation to uninstall), `refresh_hours` (6), `trusted_authors`, `extra_models` (model files you already have, with their own settings: `[{"file": "D:\\models\\name.gguf", "name": "My model", "ctx": 65536, "args": ["-ngl", "999", "--jinja"]}]`; `args` replaces the automatic settings and is optional; `"llama_server_exe"` gives that model its own llama.cpp; `"gpus": "all"` shows it every card, biggest first, for models you spread yourself with `-ts`; `"needs_gb": [14, 7]` is the free memory it needs per card, so a switch is refused with a reason, for example while ComfyUI holds the memory). |
 | `loop.comfy_on_demand` | Start ComfyUI for items that need it (when it is set up and the current mode leaves it a graphics card) and close it again afterwards if the loop started it. Default on. |

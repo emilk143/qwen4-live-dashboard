@@ -45,6 +45,7 @@ DEFAULTS = {
         "rules_file": "rules/code-standards.md",
         "comfy_on_demand": True,
         "kill_guard": True,
+        "scope_guard": True,
         "keep_work": True,
         "max_rounds": 100,
         "plan": True,

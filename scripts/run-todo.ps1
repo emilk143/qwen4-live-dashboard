@@ -556,7 +556,7 @@ function Undo-FailedTry([string]$Label) {
 # when only a few checks fail (1 to 3 lines that start with FAIL). Anything that no longer starts or builds is undone.
 # Returns @{cmd; out; green} or $null. Needs git and a check_command; loop.keep_work = false switches it off.
 function Get-KeepableWork([string[]]$CheckOut, $CheckCode, [string]$StopWhy) {
-  if (-not $KeepWork -or -not $UseGit -or -not $RunCheck -or $StopWhy -match 'KILL-GUARD') { return $null }
+  if (-not $KeepWork -or -not $UseGit -or -not $RunCheck -or $StopWhy -match 'KILL-GUARD' -or ($StopWhy -match 'SCOPE-GUARD' -and $script:scopeHit.kind -ne 'files')) { return $null }
   $changed = @(Invoke-Git status --porcelain | Where-Object { $_ -and $_ -notmatch '\s"?(TODO|GOAL|\.plan|\.codemap)\.md"?$' })
   if ($changed.Count -eq 0) { return $null }
   if ($null -eq $CheckCode) {
@@ -600,6 +600,35 @@ function Stop-ClineTask {
   foreach ($p in $kids) { & taskkill /PID $p.ProcessId /T /F 2>$null | Out-Null }
 }
 
+# The scope guard (loop.scope_guard, default on; a switch on the Learning tab, read before each try): scope.py says when a
+# try has wandered far outside its item. Needs git and Python; without them the loop works as before.
+$scopePy = Join-Path $PSScriptRoot 'scope.py'; $scopeState = Join-Path $env:TEMP "qwen-plan\scope-$PID.json"
+$script:scopeOn = $false; $script:scopeHit = $null; $script:scopeNext = [datetime]::MinValue
+function Invoke-Scope([string]$Cmd, [string[]]$More = @()) {
+  $py = Get-PythonExe; if (-not $py) { return $null }
+  $sa = @($scopePy, $Cmd, '--project', $Project, '--state', $scopeState) + $More; if ($py -eq 'py') { $sa = @('-3') + $sa }
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { return (& $py @sa 2>$null | ForEach-Object { "$_" } | Select-Object -Last 1) | ConvertFrom-Json } catch { return $null } finally { $ErrorActionPreference = $old }
+}
+function Start-Scope([string]$Item, [string]$Steer = '') {
+  $script:scopeOn = $false; $script:scopeHit = $null; $script:scopeNext = [datetime]::MinValue
+  if (-not $UseGit -or -not (Test-Path -LiteralPath $scopePy)) { return }
+  try { if ((Get-Content $Config -Raw -Encoding utf8 | ConvertFrom-Json).loop.scope_guard -eq $false) { return } } catch { }
+  $f = Join-Path $env:TEMP 'qwen-plan\scope-item.txt'; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+  [System.IO.File]::WriteAllText($f, ($Item + "`n" + $Steer), (New-Object System.Text.UTF8Encoding($false)))
+  $r = Invoke-Scope 'start' @('--item-file', $f)
+  if ($r -and $r.status -eq 'ok') { $script:scopeOn = $true } else { Write-Log "  scope guard: not used this try ($($r.why))" }
+}
+# True when the try must end. Looks at most every 10 seconds while the model works, and once more when the try is over.
+function Test-Scope([switch]$Now) {
+  if (-not $script:scopeOn -or $script:repeatStopped -or (-not $Now -and (Get-Date) -lt $script:scopeNext)) { return $false }
+  $r = Invoke-Scope 'check'; $script:scopeNext = (Get-Date).AddSeconds(10)
+  if (-not $r -or $r.status -ne 'stop') { return $false }
+  $script:scopeHit = $r; $script:repeatStopped = $true
+  $script:stopWhy = "SCOPE-GUARD: $($r.why)"; Write-Log "  SCOPE-GUARD: stopping this try: $($r.why)"
+  return $true
+}
+
 # Runs one Cline task. Streams output to the window and log, stops it if the same action repeats.
 function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$WatchRepeats, [bool]$Media = $false, [int]$Patience = 0) {
   $script:taskLines = New-Object System.Collections.Generic.List[string]
@@ -621,6 +650,7 @@ function Invoke-ClineTask([string]$Cwd, [string]$Prompt, [int]$Timeout, [bool]$W
       $s = "$_"; Write-Host $s; Add-LogLine $s; $script:taskLines.Add($s)
       if ($WatchRepeats -and -not $script:repeatStopped) {
         $plain = $s -replace '\x1b\[[0-9;]*m', ''
+        if ($script:scopeOn -and $plain -match '^\[(\w*(editor|write|replace|submit|patch)\w*|run_commands)\]' -and (Test-Scope)) { Stop-ClineTask; return }
         if ($plain -match '^\[(\w+)\]' -and $Matches[1] -match 'editor|write|replace|submit') { $lastAction = $null; $same = 0; $seen = @{}; $probes = 0 }   # an edit in between means it is not stuck
         elseif ($plain -match '^\[status\]') { }   # Cline's own notes ('Auto compacting messages') are not actions
         elseif ($plain -match '^\[(\w+)\]\s*(.*)$') {
@@ -1195,6 +1225,8 @@ try {
       if (Test-Path $ff) { $prompt += "FINDINGS FROM THE LAST TRY (do not check these again): $(ConvertTo-PromptText (Get-ShortText ((Get-Content $ff -Encoding utf8 | Select-Object -Last 12) -join ' / ') 1200)) ### " }
     }
     if ($UseGit) { $prompt += "When you find out something the next try should not have to find again (a cause, a value, a command that works), add one short line to .findings.md in this folder with Add-Content. " }
+    Start-Scope $item $steerText
+    if ($script:scopeOn) { $prompt += 'STAY IN SCOPE: change the files this item names, plus its own test and a few lines of wiring where needed. A try that changes several other code files, or grows far past this item, is stopped at once. If you find another problem on the way, do not fix it: write one line about it in .findings.md. If the item cannot be done without other files, leave it unchecked and add ''  > Blocked: needs also <files>, because <why>''. ' }
     $prompt += 'Keep changes small and edit only the files it needs. ' +
       $(if ($RunCheck) { "Check your work with this command (it never hangs): $checkCmd . Never wait in Start-Sleep loops. " } else { 'Test your change with a quick command that cannot hang. Never wait in Start-Sleep loops. ' }) +
       'Never delete or fully rewrite an existing source file: change it with small targeted edits. ' +
@@ -1212,6 +1244,7 @@ try {
     if ($lessonsText) { $prompt += " ### LESSONS FROM YOUR EARLIER TASKS (follow them; standing rules always apply):$lessonsText" }
     $comfyBefore = if ($media) { $cj = Invoke-ComfyCtl @('jobs'); if ($cj) { @($cj.ids) } else { @() } } else { $null }
     Invoke-ClineTask -Cwd $Project -Prompt $prompt -Timeout $RoundTimeout -WatchRepeats $true -Media $media
+    [void](Test-Scope -Now)
     $workLines = $script:taskLines
     if ($media) {   # jobs this try queued and nobody will collect; jobs that were there before belong to someone else
       $cj = Invoke-ComfyCtl @('jobs')
@@ -1243,12 +1276,28 @@ try {
           "If the change fully does what the item asks$(if ($RunCheck) { ' and the check passes' }), change the item's '- [ ]' to '- [x]' in TODO.md. " +
           'If something small is missing, you may finish it with small edits and check again. Otherwise leave it unchecked. End with a one-line summary.'
         Invoke-ClineTask -Cwd $Project -Prompt $rp -Timeout $PlanTimeout -WatchRepeats $true -Media $media
+        [void](Test-Scope -Now)
         $workLines.AddRange([string[]]$script:taskLines)
         $checked = -not (Test-ItemOpen $item)
         $mins = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
         if ($checked) { Write-Log '  review: the work was done; Qwen ticked it' } else { Write-Log '  review: not done yet' }
       }
     }
+    # Out of scope: the stray files go back to how they were when the try began (saved as a patch); work in the item's own files stays.
+    $scopeHint = ''
+    if ($script:scopeHit) {
+      if ($checked -and (Undo-Checkmark $item "stopped by the scope guard: $($script:scopeHit.why)")) { $checked = $false }
+      $scopeHint = "STAY IN SCOPE: the last try was stopped because $($script:scopeHit.why). "
+      if ($script:scopeHit.kind -eq 'files') {
+        $sd = Join-Path $rejectedRoot ((Get-Date -Format 'yyyyMMdd-HHmmss') + "-try$attempts-scope")
+        $sb = Invoke-Scope 'putback' @('--dest', $sd)
+        if ($sb -and $sb.status -eq 'ok' -and @($sb.back).Count) { Write-Log "  scope guard: put $(@($sb.back).Count) stray file(s) back; the changes are saved in $sd" }
+        else { Write-Log "  scope guard: the stray files could not be put back ($($sb.why)); undoing the whole try"; $script:scopeHit.kind = 'all' }
+        $scopeHint += 'Those files are back as they were: leave them alone. '
+      }
+      $scopeHint += 'Do only what the item asks, in the files it names.'
+    }
+    $script:scopeOn = $false; Remove-Item $scopeState -Force -ErrorAction SilentlyContinue   # planning and reviews after this are not guarded
     $why = ''; $checkOut = @(); $checkCode = $null
     if ($script:repeatStopped) { $why = "stopped: $($script:stopWhy)" }
     elseif (-not $checked) { $why = "still unchecked (exit code $($script:taskExit))" }
@@ -1297,6 +1346,7 @@ try {
       Add-TryHistory $item 'failed' $mins $why $attempts
       $fr = if ($UseGit -and $attempts -lt $MaxAttempts) { Get-FailingRun } else { $null }
       if ($Learn) { Invoke-Reflection -Item $item -Lines $workLines -Failed $true -Minutes $mins -Why $why }
+      if ($scopeHint) { $rn = @($scopeHint) + @(if (Test-Path $retryNote) { Get-Content $retryNote -Encoding utf8 }); [System.IO.File]::WriteAllLines($retryNote, [string[]]$rn, (New-Object System.Text.UTF8Encoding($false))) }
       if ($fr) {
         $first = @($fr.out -split "`n" | Where-Object { $_.Trim() })[-1]
         Write-Log "  kept the work: $($fr.cmd) fails with: $(Get-ShortText $first 160). The next try fixes exactly this error."

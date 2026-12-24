@@ -37,6 +37,7 @@
     "rules_file": "rules/code-standards.md",
     "comfy_on_demand": true,
     "kill_guard": true,
+    "scope_guard": true,
     "keep_work": true,
     "max_rounds": 100,
     "plan": true,

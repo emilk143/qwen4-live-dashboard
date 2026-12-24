@@ -1280,7 +1280,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, errlog_mod.view())
             if u.path == "/api/learn":
                 try:
-                    return self.send(200, slow_cached("learn", 15, lambda: dict(learn_mod().view(), ok=True)))
+                    return self.send(200, slow_cached("learn", 15, lambda: dict(learn_mod().view(), ok=True, scope_guard=CFG["loop"].get("scope_guard") is not False)))
                 except Exception as e:  # noqa: BLE001
                     return self.send(200, {"ok": False, "msg": "learn.py: %s" % e})
             if u.path == "/api/about":
@@ -1667,6 +1667,12 @@ class H(BaseHTTPRequestHandler):
             try:
                 lm = learn_mod()
                 act = body.get("action")
+                if act == "scope_guard":
+                    on = body.get("on") is True
+                    CFG["loop"]["scope_guard"] = on
+                    settings.RAW.setdefault("loop", {})["scope_guard"] = on
+                    settings.save()
+                    return self.send(200, {"ok": True, "msg": "Scope guard %s, from the next try." % ("on" if on else "off")})
                 if act in ("approve", "reject"):
                     ok, msg = lm.decide(str(body.get("id", "")), act == "approve")
                     return self.send(200, {"ok": ok, "msg": msg})

@@ -808,6 +808,10 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
     <div id="lnStats" class="lnStats"></div>
     <div class="lnScore"><div style="min-width:0;overflow-x:auto"><table class="lnTbl" id="lnKinds"></table></div><div style="min-width:0"><div id="lnChart"></div><div class="small" id="lnChartNote"></div></div></div>
   </div>
+  <div class="card" style="grid-column:1/-1"><h2>Staying on task</h2>
+    <label><input type="checkbox" id="lnScope" checked> Stop a try that wanders far outside its task (scope guard)</label>
+    <div class="small" style="margin-top:4px">For every model. When a try changes three or more code files its task does not name, or grows far past the task, it is stopped. The stray files go back as they were, with a copy saved in data\rejected. Small edits in one or two other files are fine.</div>
+  </div>
   <div class="card"><h2>Waiting for your OK <span class="spacer"></span><button id="lnReview" title="Qwen reads its failed tries and proposes rule or prompt changes">🔍 Self-review now</button></h2>
     <div class="small" style="margin-bottom:6px">Once a day the model that is working reads its own failures and proposes changes. Nothing is applied until you approve it.</div>
     <div id="lnProps"></div><details style="margin-top:8px"><summary class="small">Decided earlier</summary><div id="lnDecided" class="small"></div></details>
@@ -2342,7 +2346,7 @@ async function loadLearn() {
   let d; try { d = await get('/api/learn'); } catch (e) { return; }
   if (!d.ok) { $('#lnStats').innerHTML = `<div class="small">${esc(d.msg || 'learn.py is not available')}</div>`; return; }
   // One button per model: its own numbers, lessons and rules. 'all' = every try together, and what all models share.
-  const books = d.books || [];
+  const books = d.books || []; $('#lnScope').checked = d.scope_guard !== false;
   if (lnPick == null) lnPick = (books.find(b => b.active) || {id: 'all'}).id;
   if (lnPick !== 'all' && !books.some(b => b.id === lnPick)) lnPick = 'all';
   const bk = books.find(b => b.id === lnPick) || null;
@@ -2387,6 +2391,7 @@ async function loadLearn() {
   $('#lnEvents').innerHTML = d.events.map(e => `<div>${esc(e.t.slice(5, 16))} · ${esc(e.kind.replace(/_/g, ' '))}${e.model ? ' (' + esc((books.find(b => b.model === e.model) || {name: e.model}).name) + ')' : ''}${e.text ? ': ' + esc(e.text.slice(0, 140)) : ''}${e.title ? ': ' + esc(e.title) : ''}${e.proposals != null ? ': ' + e.proposals + ' proposal(s) from ' + e.fails + ' failures' : ''}</div>`).join('') || 'None yet.';
 }
 $('#lnRefresh').onclick = () => loadLessons();
+$('#lnScope').onchange = async e => { const r = await post('/api/learn', {action: 'scope_guard', on: e.target.checked}); toast(r.msg); };
 $('#lnReview').onclick = async () => { if (!confirm('Run the self-review of the model working now, between the next items? It takes about a minute.')) return; const r = await post('/api/learn', {action: 'selfreview'}); toast(r.msg); loadLearn(); };
 $('#lnConsol').onclick = async () => { if (!confirm('Consolidate the lessons of the model working now, between the next items? Duplicates are merged and at most 3 lessons with no measurable benefit are retired (backup kept).')) return; const r = await post('/api/learn', {action: 'consolidate'}); toast(r.msg); loadLearn(); };
 
