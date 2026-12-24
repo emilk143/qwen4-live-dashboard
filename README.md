@@ -46,7 +46,7 @@ check, a git commit when it passes and a clean undo when it fails. The dashboard
   per item and why tries failed, plus a side-by-side comparison.
 - **Play**: run what it built (web builds, Python, Node, Godot, .exe) straight from the dashboard.
 
-Version **1.16.0** · [Changelog](CHANGELOG.md) · MIT licence
+Version **1.17.0** · [Changelog](CHANGELOG.md) · MIT licence
 
 ## Supported Qwen 4 models
 
