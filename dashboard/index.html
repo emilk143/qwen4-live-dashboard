@@ -253,6 +253,8 @@ li.st-done .tx,li.st-done>span{color:var(--mut)}
 .todoed button{padding:1px 7px;font-size:12px}
 textarea,input[type=text]{width:100%;background:#0c0e12;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
 .pcard{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0;display:flex;gap:12px;align-items:center}
+.pdel{padding:4px 9px}.pdel:disabled{opacity:.35;cursor:not-allowed}
+#projBin{margin-top:10px}#projBin summary{cursor:pointer;font-size:13px}#projBin .pcard b{overflow-wrap:anywhere}
 .pcard.on{border-color:var(--acc)}
 .pcard .bar{flex:0 0 140px}
 pre.out{white-space:pre-wrap;font:12.5px/1.45 Consolas,monospace;background:#0c0e12;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:640px;overflow:auto}
@@ -794,7 +796,9 @@ table.kv{border-collapse:collapse;width:100%;margin:6px 0;font-size:13px}table.k
 <section class="view ctl" id="v-projects" style="grid-template-columns:1fr">
   <div class="card">
     <h2>Projects</h2>
+    <div class="small">In <span id="projRoot" style="overflow-wrap:anywhere">your projects folder</span></div>
     <div id="projList"></div>
+    <details id="projBin" hidden><summary class="small" id="projBinSum"></summary><div class="small" style="margin:6px 0">Deleted projects are kept in the _deleted folder, next to your projects, until you remove them for good.</div><div id="projBinList"></div></details>
     <h2 style="margin-top:16px">New project</h2>
     <div class="btns"><input type="text" id="npName" placeholder="Folder name, e.g. Space Dodger" style="flex:1"></div>
     <div class="btns"><input type="text" id="npFirst" placeholder="First TODO item (optional), e.g. Make a pygame window with a ship that moves with the arrow keys" style="flex:1"><button class="primary" id="npCreate">Create</button></div>
@@ -1014,7 +1018,7 @@ function renderState() {
   renderAttn();
   // projects
   const sel = $('#proj');
-  if (sel.options.length !== S.projects.length) sel.innerHTML = S.projects.map(p => `<option value="${esc(p)}">${esc(p.split('\\').pop())}</option>`).join('');
+  if ([...sel.options].map(o => o.value).join('|') !== S.projects.join('|')) sel.innerHTML = S.projects.map(p => `<option value="${esc(p)}">${esc(p.split('\\').pop())}</option>`).join('');
   sel.value = S.project;
   // pills
   const L = S.llama || {};
@@ -2305,12 +2309,33 @@ $('#todoUndo').onclick = async () => {
 $('#hideDone').onchange = loadTodo;
 
 // ---------------------------------------------------------------- projects + lessons
+async function projAct(b) {
+  let r; try { r = await post('/api/deleteproject', b); } catch (e) { r = {msg: 'Could not reach the server.'}; }
+  toast(r.msg || r.error || 'That did not work.'); if (r.ok && b.action === 'delete') {
+    $('#projBin').open = true;
+    if (S && b.path === S.project) { lastFeedKey = lastLiveKey = artKey = ''; selRender = null; MEDIA = {renders: [], shots: [], art: [], art_total: 0}; renderGame(); renderArt(); setTimeout(pollMedia, 300); }   // its pictures go too
+  }
+  await loadProjects(); await pollState(); if (r.ok) { loadProjects(); setTimeout(loadProjects, 2500); }      // the second look shows the size
+}
 async function loadProjects() {
   const d = await get('/api/projects');
   $('#projList').innerHTML = d.projects.map(p => { const t = p.done + p.open; return `<div class="pcard ${S && p.path === S.project ? 'on' : ''}">
     <div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="small">${p.current ? 'Next: ' + esc(p.current.slice(0, 110)) : (t ? 'All items done' : 'No TODO items yet')}${p.last_run ? ' · last loop activity ' + ago(p.last_run) : ''}</div></div>
     <div class="bar done"><i style="width:${t ? 100 * p.done / t : 0}%"></i></div><span class="small">${p.done}/${t}</span>
-    <button data-sw="${esc(p.path)}">${S && p.path === S.project ? 'Showing' : 'Show'}</button></div>`; }).join('');
+    <button data-sw="${esc(p.path)}">${S && p.path === S.project ? 'Showing' : 'Show'}</button><button class="pdel" data-del="${esc(p.path)}" data-nm="${esc(p.name)}" aria-label="Delete ${esc(p.name)}" ${d.loop && d.loop.toLowerCase() === p.path.toLowerCase() ? 'disabled title="The loop is working on this project. Stop the loop first."' : 'title="Delete this project (you can bring it back)"'}>Delete</button></div>`; }).join('');
+  if (d.root) $('#projRoot').textContent = d.root;
+  $('#projList').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm(`Delete the project "${b.dataset.nm}"?\n\nIts whole folder moves to Recently deleted, below your projects. You can bring it back from there.`)) return;
+    b.disabled = true; projAct({action: 'delete', path: b.dataset.del});
+  });
+  const D = d.deleted || [], mb = n => n == null ? '' : ' · ' + (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : 'under 1 MB');
+  $('#projBin').hidden = !D.length; $('#projBinSum').textContent = `🗑 Recently deleted (${D.length})`;
+  $('#projBinList').innerHTML = D.map(x => `<div class="pcard" data-noname><div style="flex:1;min-width:0"><b>${esc(x.name)}</b><div class="small">${x.t ? 'Deleted ' + ago(x.t) : 'Deleted'}${mb(x.size)}</div></div><button data-back="${esc(x.id)}">↩ Restore</button><button class="danger" data-purge="${esc(x.id)}" data-nm="${esc(x.name)}">Remove for good</button></div>`).join('');
+  $('#projBinList').querySelectorAll('[data-back]').forEach(b => b.onclick = () => { b.disabled = true; projAct({action: 'restore', id: b.dataset.back}); });
+  $('#projBinList').querySelectorAll('[data-purge]').forEach(b => b.onclick = () => {
+    const t = prompt(`Remove "${b.dataset.nm}" for good? Its files are erased and cannot be brought back.\n\nType the project's name to confirm:`);
+    if (t == null) return; b.disabled = true; projAct({action: 'purge', id: b.dataset.purge, name: t});
+  });
   $('#projList').querySelectorAll('[data-sw]').forEach(b => b.onclick = async () => { $('#proj').value = b.dataset.sw; $('#proj').onchange({target: $('#proj')}); setTimeout(loadProjects, 500); });
 }
 $('#npCreate').onclick = async () => {

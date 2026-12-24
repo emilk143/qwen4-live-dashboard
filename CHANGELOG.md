@@ -12,6 +12,10 @@ TODO loop
   in the item's own files stays, and the next try is told to stay in scope. Small edits in one or two other files are fine.
 - On by default. Switch it off on the Learning tab, or with `loop.scope_guard` in config.json. Needs git and Python.
 
+Projects tab
+- Delete a project: its whole folder moves to **Recently deleted**, where you can restore it. **Remove for good** erases it
+  after you type its name. The project the loop is working on, and folders outside `projects_root`, cannot be deleted.
+
 ## [1.16.0] - 2026-12-23
 
 Learning

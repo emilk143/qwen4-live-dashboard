@@ -359,7 +359,8 @@ The TODO loop and the model server keep running while the dashboard updates.
   Hugging Face's public model list and public speed reports (huggingface.co and api.github.com, anonymous) every
   6 hours. Downloads only start when you press Download or Install.
 - The ComfyUI installer switches comfy-cli's usage tracking off.
-- It never deletes your files: failed tries are moved to `data/rejected`, TODO.md is backed up before every edit, and
+- It never deletes your files on its own: a project you delete on the Projects tab moves to `_deleted` in your projects
+  folder and can be restored; only **Remove for good**, where you type its name, erases it. Failed tries are moved to `data/rejected`, TODO.md is backed up before every edit, and
   Setup never removes existing llama.cpp builds or models.
 - The coding agent runs commands in your project folder without asking (that is what makes it hands-off). Use it on
   projects under git, and keep anything precious out of those folders.

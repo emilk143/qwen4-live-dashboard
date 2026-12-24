@@ -40,6 +40,7 @@ import comfy  # noqa: E402
 import inbox  # noqa: E402
 import github  # noqa: E402
 import progress  # noqa: E402
+import projectbin  # noqa: E402  (Projects tab: delete a project, bring it back)
 import comfy_status  # noqa: E402
 import modelwork  # noqa: E402  (Progress tab: which model did what on this project)
 import modellab  # noqa: E402  (Models tab: find, install, benchmark and switch local models)
@@ -1349,7 +1350,8 @@ class H(BaseHTTPRequestHandler):
                     pv = []
                 return self.send(200, {"offline": voice_available(), "piper_voices": pv, "default": "en_US-ryan-medium"})
             if u.path == "/api/projects":
-                return self.send(200, {"projects": [project_info(x) for x in list_projects()]})
+                return self.send(200, {"projects": [project_info(x) for x in list_projects()], "deleted": projectbin.view(bin_cfg()),
+                                       "loop": loop_path(), "root": bin_cfg()["projects_root"]})
             if u.path == "/api/worktree":
                 return self.send(200, p.worktree())
             if u.path == "/api/commits":
@@ -1939,6 +1941,8 @@ class H(BaseHTTPRequestHandler):
             settings.save()
             _media["t"] = 0
             return self.send(200, {"ok": True, "path": path})
+        if u.path == "/api/deleteproject":
+            return self.send(200, delete_project(body))
         if u.path == "/api/project":
             path = os.path.normpath(body.get("path", ""))
             if path not in [os.path.normpath(x) for x in list_projects()]:
@@ -1949,6 +1953,50 @@ class H(BaseHTTPRequestHandler):
             _media["t"] = 0
             return self.send(200, {"ok": True})
         return self.send(404, {"error": "not found"})
+
+
+def bin_cfg():
+    return {"projects_root": settings.path(CFG.get("projects_root")) or ""}
+
+
+def loop_path():
+    """The project the loop works on, spelled the way the project list has it."""
+    lp = os.path.normcase(os.path.normpath((control.procs()["loop"] or {}).get("project") or "?"))
+    return next((x for x in list_projects() if os.path.normcase(os.path.normpath(x)) == lp), None)
+
+
+def delete_project(body):
+    """Projects tab: move a project to the deleted ones, bring one back, or remove a deleted one for good."""
+    a = body.get("action")
+    if a == "restore":
+        ok, msg, _path = projectbin.restore(bin_cfg(), body.get("id"))
+        return {"ok": ok, "msg": msg}
+    if a == "purge":
+        ok, msg = projectbin.purge(bin_cfg(), body.get("id"), body.get("name"))
+        return {"ok": ok, "msg": msg}
+    if a != "delete":
+        return {"ok": False, "msg": "Unknown action"}
+    path = os.path.normpath(body.get("path") or "")
+    known = list_projects()
+    others = [x for x in known if os.path.normcase(os.path.normpath(x)) != os.path.normcase(path) and os.path.isdir(x)]
+    if not others:
+        return {"ok": False, "msg": "This is your only project. Make another one first, then delete this one."}
+    control._cache.pop("procs", None)      # look now, not at the answer of a few seconds ago
+    loop = (control.procs()["loop"] or {}).get("project")
+    if control.ctl["busy"]:
+        return {"ok": False, "msg": "The model is being started or switched right now. Try again in a minute."}
+    ctl = control.ctl
+    waiting = [(ctl.get("pending_split") or {}).get("project"), ctl.get("resume_project") if ctl.get("resume_after") else None]
+    ok, msg, bid = projectbin.delete(bin_cfg(), path, known, loop, waiting)
+    if ok:
+        with lock:
+            projects.pop(path, None)
+            if os.path.normcase(os.path.normpath(CFG["project"] or ".")) == os.path.normcase(path):
+                CFG["project"] = os.path.normpath(loop or others[0])
+        settings.save()
+        _media["t"] = 0
+        control.note(msg)
+    return {"ok": ok, "msg": msg, "id": bid}
 
 
 def disks():
